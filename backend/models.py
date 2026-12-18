@@ -85,6 +85,7 @@ class Session(Base):
         Integer, ForeignKey("conferences.id"), nullable=False, index=True
     )
     title = Column(String(200), nullable=False)
+    submission_id = Column(Integer, ForeignKey("submissions.id"), nullable=True)
     speaker_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     start_time = Column(DateTime, nullable=False)
     end_time = Column(DateTime, nullable=False)

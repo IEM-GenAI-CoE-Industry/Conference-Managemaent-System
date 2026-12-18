@@ -1,6 +1,7 @@
-
 import React, { useState, useEffect } from "react";
 import api from "../api";
+
+const API = (api.defaults.baseURL ?? "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 interface Submission {
   id: number;
@@ -273,7 +274,7 @@ const handleViewDetail = async (id: number) => {
   setLoadingDetail(true);
   try {
     const token = localStorage.getItem("token"); // or your auth token retrieval method
-    const response = await fetch(`http://localhost:8000/submissions/${id}`, {
+    const response = await fetch(`${API}/submissions/${id}`, {
       headers: {
         Authorization: `Bearer ${token}`,
       },
@@ -345,25 +346,6 @@ const handleViewDetail = async (id: number) => {
     }
   };
 
-  const getRecommendationBadge = (rec: string): React.CSSProperties => {
-    const base: React.CSSProperties = {
-      padding: '2px 8px',
-      borderRadius: '9999px',
-      fontSize: '0.75rem',
-      fontWeight: 600,
-      display: 'inline-block'
-    };
-    switch (rec.toLowerCase()) {
-      case 'accept':
-        return { ...base, backgroundColor: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' };
-      case 'reject':
-        return { ...base, backgroundColor: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA' };
-      default:
-        return { ...base, backgroundColor: '#FEF3C7', color: '#B45309', border: '1px solid #FDE68A' };
-      default:
-        return { ...base, backgroundColor: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' };
-    }
-  };
 
   const getRecommendationBadge = (rec: string): React.CSSProperties => {
     const base: React.CSSProperties = {
@@ -651,8 +633,8 @@ const handleViewDetail = async (id: number) => {
   <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#334155' }}>
     Manuscript PDF File (Max 15 MB)
   </label>
-  <input 
-    type="file" 
+  <input
+    type="file"
     accept=".pdf"
     disabled={uploadingFile}
     onChange={(e) => {
@@ -751,7 +733,7 @@ const handleViewDetail = async (id: number) => {
                 submissions.map((sub) => (
                   <tr key={sub.id} style={{ borderBottom: '1px solid #E2E8F0' }}>
                     <td style={{ padding: '14px 16px', color: '#0F172A', fontWeight: 600 }}>#{sub.id}</td>
-                    
+
         {/* Fully Editable Submission Cell */}
         <td style={{ padding: '14px 16px', color: '#0F172A', fontWeight: 500 }}>
           {editingSubmissionId === sub.id ? (
@@ -805,8 +787,8 @@ const handleViewDetail = async (id: number) => {
                       const res = await fetch(`${API}/submissions/${sub.id}`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                        body: JSON.stringify({ 
-                          title: editTitleInput.trim(), 
+                        body: JSON.stringify({
+                          title: editTitleInput.trim(),
                           abstract: editAbstractInput.trim(),
                           keywords: editKeywordsInput.trim(),
                           file_url: editFileUrlInput.trim()
@@ -876,7 +858,7 @@ const handleViewDetail = async (id: number) => {
                             setEditAbstractInput(sub.abstract);
                             setEditKeywordsInput(sub.keywords || '');
                             setEditFileUrlInput(sub.file_url || '');
-                          
+
                           }}
                           style={{ backgroundColor: '#FEF3C7', color: '#B45309', border: '1px solid #FDE68A', borderRadius: '6px', padding: '6px 12px', fontWeight: 600, fontSize: '0.8125rem', cursor: 'pointer' }}
                         >
@@ -923,7 +905,7 @@ const handleViewDetail = async (id: number) => {
                         </button>
                       )}
                     </td>
-                    
+
                     {/* Camera-Ready Column */}
                     <td style={{ padding: '14px 16px' }}>
                       {sub.status === 'accepted' ? (
@@ -965,10 +947,10 @@ const handleViewDetail = async (id: number) => {
                           </button>
                         </div>
                       ) : (
-                        <span style={{ 
-                          color: sub.status === 'final_accepted' || sub.status === 'camera_ready_submitted' ? '#16a34a' : '#64748B', 
-                          fontSize: '0.8125rem', 
-                          fontWeight: sub.status === 'final_accepted' || sub.status === 'camera_ready_submitted' ? 600 : 400 
+                        <span style={{
+                          color: sub.status === 'final_accepted' || sub.status === 'camera_ready_submitted' ? '#16a34a' : '#64748B',
+                          fontSize: '0.8125rem',
+                          fontWeight: sub.status === 'final_accepted' || sub.status === 'camera_ready_submitted' ? 600 : 400
                         }}>
                           {sub.status === 'final_accepted' || sub.status === 'camera_ready_submitted' ? 'Camera-ready received' : 'N/A (Requires Acceptance)'}
                         </span>
@@ -1051,7 +1033,7 @@ const handleViewDetail = async (id: number) => {
                 <h2 style={{ margin: 0, fontSize: '1.25rem', color: '#1E293B' }}>
                   Submission #{selectedSubmissionDetail.id}: {selectedSubmissionDetail.title}
                 </h2>
-                <button 
+                <button
                   onClick={() => setSelectedSubmissionDetail(null)}
                   style={{ background: 'none', border: 'none', fontSize: '1.25rem', cursor: 'pointer', color: '#64748B' }}
                 >
@@ -1061,9 +1043,9 @@ const handleViewDetail = async (id: number) => {
 
               <div style={{ marginBottom: '16px' }}>
                 <strong style={{ color: '#475569' }}>Status:</strong>{' '}
-                <span style={{ 
+                <span style={{
                   padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600,
-                  backgroundColor: '#E2E8F0', color: '#334155' 
+                  backgroundColor: '#E2E8F0', color: '#334155'
                 }}>
                   {selectedSubmissionDetail.status.toUpperCase()}
                 </span>
@@ -1080,8 +1062,8 @@ const handleViewDetail = async (id: number) => {
                 <strong style={{ color: '#475569' }}>Manuscript File:</strong>
                 <div style={{ marginTop: '4px' }}>
                   {selectedSubmissionDetail.file_url ? (
-                    <a 
-                      href={selectedSubmissionDetail.file_url.startsWith('http') ? selectedSubmissionDetail.file_url : `http://localhost:8000${selectedSubmissionDetail.file_url}`}
+                    <a
+                      href={selectedSubmissionDetail.file_url.startsWith('http') ? selectedSubmissionDetail.file_url : `${API}${selectedSubmissionDetail.file_url}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{ color: '#2563EB', textDecoration: 'underline', fontSize: '0.875rem' }}
@@ -1112,7 +1094,7 @@ const handleViewDetail = async (id: number) => {
               </div>
 
               <div style={{ textAlign: 'right', marginTop: '24px' }}>
-                <button 
+                <button
                   onClick={() => setSelectedSubmissionDetail(null)}
                   style={{ backgroundColor: '#475569', color: '#FFFFFF', border: 'none', padding: '8px 16px', borderRadius: '6px', cursor: 'pointer' }}
                 >

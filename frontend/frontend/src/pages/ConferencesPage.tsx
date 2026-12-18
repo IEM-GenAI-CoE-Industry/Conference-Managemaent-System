@@ -1,8 +1,9 @@
-import { FormEvent, useEffect, useState } from "react";
+import { type CSSProperties, type FormEvent, useEffect, useState } from "react";
 import api from "../api";
 
 type Conference = {
   id: number;
+  organizer_id?: number;
   name: string;
   description?: string;
   start_date?: string;
@@ -24,9 +25,7 @@ const initialForm = {
   seat_capacity: "0",
 };
 
-function formatDate(value?: string) {
-  return value ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" }).format(new Date(`${value}T00:00:00`)) : "Date to be announced";
-}
+
 
 export default function ConferencesPage() {
   const isOrganizer = localStorage.getItem("role") === "organizer";
@@ -34,6 +33,11 @@ export default function ConferencesPage() {
   const [form, setForm] = useState(initialForm);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [selectedConference, setSelectedConference] = useState<Conference | null>(null);
+  const [listLoading, setListLoading] = useState(true);
+  const [registering, setRegistering] = useState(false);
+  const [detailsLoading, setDetailsLoading] = useState(false);
 
   async function loadConferences() {
     try {
@@ -45,13 +49,16 @@ export default function ConferencesPage() {
       }
     } catch (caughtError: any) {
       setError(caughtError.response?.data?.detail || "Unable to load conferences.");
+    } finally {
+      setListLoading(false);
     }
   }
 
-  useEffect(() => { loadConferences(); }, []);
+
 
   async function createConference(event: FormEvent) {
     event.preventDefault();
+    setSuccess("");
     if (new Date(form.end_date) < new Date(form.start_date)) {
       setError("The end date must be on or after the start date.");
       return;
@@ -66,6 +73,7 @@ export default function ConferencesPage() {
       });
       setForm(initialForm);
       await loadConferences();
+      setSuccess("Conference created successfully.");
     } catch (caughtError: any) {
       setError(caughtError.response?.data?.detail || "Unable to create the conference.");
     } finally {
@@ -75,6 +83,8 @@ export default function ConferencesPage() {
 
   // Load one conference
   async function viewConference(id: number) {
+    setDetailsLoading(true);
+    setSelectedConference(null);
     try {
       setError("");
 
@@ -85,6 +95,27 @@ export default function ConferencesPage() {
       setError(
         err.response?.data?.detail || "Failed to load conference details."
       );
+    } finally {
+      setDetailsLoading(false);
+    }
+  }
+
+  async function registerConference(conference: Conference) {
+    if (isOrganizer || registering) return;
+    setRegistering(true);
+    setError("");
+    setSuccess("");
+    try {
+      localStorage.setItem("selected_conference_id", String(conference.id));
+      await api.post("/registrations/", {
+        conference_id: conference.id,
+        category: localStorage.getItem("role") || "participant",
+      });
+      setSuccess("Registration successful for " + conference.name + ".");
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || err?.message || "Unable to register. Please try again.");
+    } finally {
+      setRegistering(false);
     }
   }
 
@@ -98,10 +129,12 @@ export default function ConferencesPage() {
         <h1 style={styles.heading}>{isOrganizer ? "Conference Management" : "Conferences"}</h1>
 
         {error && (
-          <p style={styles.errorMessage}>
+          <p role="alert" style={styles.errorMessage}>
             {error}
           </p>
         )}
+
+        {success && <p role="status" style={{ ...styles.emptyState, color: "#86efac" }}>{success}</p>}
 
         {isOrganizer && <section style={styles.card}>
           <h2 style={styles.sectionTitle}>Create Conference</h2>
@@ -171,7 +204,9 @@ export default function ConferencesPage() {
         <section style={styles.card}>
           <h2 style={styles.sectionTitle}>Conferences</h2>
 
-          {conferences.length === 0 ? (
+          {listLoading ? (
+            <p role="status" style={styles.emptyState}>Loading conferences...</p>
+          ) : conferences.length === 0 ? (
             <p style={styles.emptyState}>{error ? "Unable to display conferences until the request succeeds." : "No conferences found. An organizer can create the first conference."}</p>
           ) : (
             <ul style={styles.list}>
@@ -184,20 +219,16 @@ export default function ConferencesPage() {
                     </div>
                   </div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button onClick={() => viewConference(conference.id)} style={styles.secondaryButton}>View Details</button>
-                    {!isOrganizer && <button onClick={async () => {
-                      try {
-                        localStorage.setItem("selected_conference_id", String(conference.id));
-                        await api.post("/registrations/", { conference_id: conference.id, category: localStorage.getItem("role") || "participant" });
-                        setError("Registration successful for " + conference.name + ".");
-                      } catch (err: any) { setError(err?.response?.data?.detail || err?.message || "Unable to register. Please try again."); }
-                    }} style={styles.secondaryButton}>Register</button>}
+                    <button type="button" disabled={detailsLoading} onClick={() => viewConference(conference.id)} style={styles.secondaryButton}>View Details</button>
+                    {!isOrganizer && <button type="button" disabled={registering} onClick={() => registerConference(conference)} style={styles.secondaryButton}>{registering ? "Registering..." : "Register"}</button>}
                   </div>
                 </li>
               ))}
             </ul>
           )}
         </section>
+
+        {detailsLoading && <p role="status" style={styles.emptyState}>Loading conference details...</p>}
 
         {selectedConference && (
           <section style={styles.card}>
@@ -211,6 +242,11 @@ export default function ConferencesPage() {
               <p><strong>Location:</strong> {selectedConference.location || "N/A"}</p>
               <p><strong>Organizer ID:</strong> {selectedConference.organizer_id ?? "N/A"}</p>
             </div>
+            {!isOrganizer && (
+              <button type="button" disabled={registering} onClick={() => registerConference(selectedConference)} style={styles.secondaryButton}>
+                {registering ? "Registering..." : "Register"}
+              </button>
+            )}
           </section>
         )}
       </div>
@@ -218,7 +254,7 @@ export default function ConferencesPage() {
   );
 }
 
-const styles = {
+const styles: Record<string, CSSProperties> = {
   page: {
     minHeight: "100vh",
     display: "flex",
@@ -335,5 +371,3 @@ const styles = {
     color: "#e2e8f0",
   },
 };
-
-export default ConferencesPage;

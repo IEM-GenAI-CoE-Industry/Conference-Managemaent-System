@@ -59,7 +59,7 @@ export default function RoomUtilizationPage() {
       ["Session", "Room", "Capacity", "Expected attendees", "Utilization percent", "Status"],
       ...data.sessions.map((session) => [session.session_title, session.room, session.room_capacity, session.expected_attendees, session.utilization_pct, session.status]),
     ];
-    const csv = lines.map((line) => line.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
+    const csv = lines.map((line) => line.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;

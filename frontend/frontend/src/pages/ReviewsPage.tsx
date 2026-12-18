@@ -1,4 +1,3 @@
-
 import React, { useEffect, useRef, useState } from "react";
 import api from "../api";
 
@@ -31,11 +30,6 @@ interface Review {
   comments: string;
 }
 
-interface ConfidentialReviewComment {
-  review_id: number;
-  reviewer_id: number;
-  confidential_comments: string | null;
-}
 
 const tableHeaderStyle: React.CSSProperties = {
   padding: "12px 16px",
@@ -104,7 +98,10 @@ export function ReviewsPage() {
   const [confidentialReviewComments, setConfidentialReviewComments] = useState<
     { review_id: number; reviewer_id: number; confidential_comments: string | null }[]
   >([]);
-  const [searchSubmissionId, setSearchSubmissionId] = useState<string>('');
+  const [availableSubmissions, setAvailableSubmissions] = useState<SubmissionOption[]>([]);
+  const [submissionSearch, setSubmissionSearch] = useState("");
+  const [selectedSubmissionId, setSelectedSubmissionId] = useState("");
+  const [organizerSubmissionSearch, setOrganizerSubmissionSearch] = useState("");
   const [discussionMessages, setDiscussionMessages] = useState<
   { id: number; user_id: number; message: string; created_at: string }[]
 >([]);
@@ -159,8 +156,7 @@ const postDiscussion = async () => {
   const [submittingReview, setSubmittingReview] = useState(false);
   const [declaringCoi, setDeclaringCoi] = useState(false);
 
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [deadlineFilter, setDeadlineFilter] = useState("all");
+
   const [draftStatus, setDraftStatus] = useState("");
 
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -183,7 +179,13 @@ const postDiscussion = async () => {
     setLoadingPapers(true);
     try {
       const res = await api.get("/reviews/mine");
-      setAssignedPapers(Array.isArray(res.data) ? res.data : []);
+      const papers: Paper[] = Array.isArray(res.data) ? res.data : [];
+      setAssignedPapers(papers);
+      setAvailableSubmissions(papers.map((paper) => ({
+        id: paper.submission_id,
+        title: paper.title || `Submission #${paper.submission_id}`,
+        status: paper.status,
+      })));
     } catch (err: any) {
       console.error(err);
       setMessage(err.response?.data?.detail || "Unable to load assigned papers.");
@@ -193,7 +195,7 @@ const postDiscussion = async () => {
     }
   };
 
-  // [origin/snehansha]: Debounced review draft autosaving hook  useEffect(() => {
+useEffect(() => {
     if (isOrganizer) {
       void fetchAvailableSubmissions();
     } else {
@@ -245,6 +247,25 @@ const postDiscussion = async () => {
     confidentialComments,
   ]);
 
+  const filteredSubmissions = availableSubmissions.filter((submission) => {
+    const query = submissionSearch.trim().toLowerCase();
+    return submission.title.toLowerCase().includes(query) || String(submission.id).includes(query);
+  });
+
+  const handleOrganizerSubmissionChange = (value: string) => {
+    setOrganizerSubmissionSearch(value);
+    const match = availableSubmissions.find((submission) => submission.title === value);
+    setSelectedSubmissionId(match ? String(match.id) : "");
+    setSubmissionReviews([]);
+    setConfidentialReviewComments([]);
+  };
+
+  const handleCoiSubmissionChange = (value: string) => {
+    setCoiSubmissionSearch(value);
+    const match = availableSubmissions.find((submission) => submission.title === value);
+    setCoiSubmissionId(match ? String(match.id) : "");
+  };
+
   const filteredPapers = assignedPapers.filter((paper) => {
     const matchesStatus =
       statusFilter === "all" || paper.status.toLowerCase() === statusFilter;
@@ -284,6 +305,7 @@ const postDiscussion = async () => {
 
     // [HEAD]: Enforcement for H-08 - Checking detailed comments for 'Reject'
     if (recommendation.toLowerCase() === 'reject' && comments.trim().length < 10) {
+      setMessageType('error');
       setMessage('Error: Detailed feedback comments (at least 10 characters) are required for a Reject recommendation.');
       return;
     }
@@ -328,34 +350,29 @@ const postDiscussion = async () => {
     }
   };
 
-   const fetchReviewsForSubmission = async () => {
-      if (!selectedSubmissionId) {
-        setMessage("Please select a submission first.");
+  const fetchReviewsForSubmission = async () => {
+    const subId = Number(selectedSubmissionId);
+    if (!Number.isInteger(subId) || subId <= 0) {
+      setMessage("Please select a submission first.");
       setMessageType("error");
-        return;
-      }
-
-      setLoadingReviews(true);
+      return;
+    }
+    setLoadingReviews(true);
     setMessage("");
-      setSubmissionReviews([]);
-      setConfidentialReviewComments([]);
-
+    setSubmissionReviews([]);
+    setConfidentialReviewComments([]);
     try {
       const res = await api.get(`/reviews/?submission_id=${subId}`);
+      const confidentialRes = await api.get(`/reviews/confidential/${subId}`);
       setSubmissionReviews(res.data);
-
-      const confidentialRes = await api.get(
-        `/reviews/confidential/${subId}`
-      );
       setConfidentialReviewComments(confidentialRes.data);
-
-      if (res.data.length === 0) {
-        setMessage('No reviews found for this submission.');
-      }
+      setMessageType("success");
+      if (res.data.length === 0) setMessage("No reviews found for this submission.");
     } catch (err: any) {
-      setMessage(
-        err.response?.data?.detail || 'Failed to fetch submission reviews.'
-      );
+      setMessage(err.message || "Failed to fetch submission reviews.");
+      setMessageType("error");
+    } finally {
+      setLoadingReviews(false);
     }
   };
 
@@ -432,14 +449,6 @@ const postDiscussion = async () => {
         };
     }
   };
-
-  const rubricFields = [
-    { label: "Originality", value: originalityScore, setValue: setOriginalityScore },
-    { label: "Methodology", value: methodologyScore, setValue: setMethodologyScore },
-    { label: "Clarity", value: clarityScore, setValue: setClarityScore },
-    { label: "Significance", value: significanceScore, setValue: setSignificanceScore },
-    { label: "Reviewer Confidence", value: confidenceScore, setValue: setConfidenceScore },
-  ];
 
   return (
     <div
@@ -847,37 +856,7 @@ const postDiscussion = async () => {
                             : '#FFFFFF',
                         }}
                       />
-                    </div> */}
-                    <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                        <label htmlFor="review-comments" style={{ ...formLabelStyle, marginBottom: 0 }}>
-                          Comments:
-                        </label>
-                        {recommendation.toLowerCase() === 'reject' && comments.trim().length < 10 && (
-                          <span style={{ color: '#DC2626', fontSize: '0.75rem', fontWeight: 700 }}>
-                            Cannot be blank*
-                          </span>
-                        )}
-                      </div>
-                      <textarea
-                        id="review-comments"
-                        value={comments}
-                        onChange={(e) => setComments(e.target.value)}
-                        required
-                        rows={4}
-                        style={{
-                          ...formInputStyle,
-                          resize: 'vertical',
-                          border: recommendation.toLowerCase() === 'reject' && comments.trim().length < 10
-                            ? '2px solid #DC2626'
-                            : '1px solid #CBD5E1',
-                          backgroundColor: recommendation.toLowerCase() === 'reject' && comments.trim().length < 10
-                            ? '#FEF2F2'
-                            : '#FFFFFF',
-                        }}
-                      />
                     </div>
-
                     {/* [origin/snehansha]: Rubric Scoring Inputs */}
                     {[
                       {
@@ -1199,6 +1178,7 @@ const postDiscussion = async () => {
                 value={submissionSearch}
                 onChange={(e) => {
                   setSubmissionSearch(e.target.value);
+                  setOrganizerSubmissionSearch("");
                   setSelectedSubmissionId("");
                   setSubmissionReviews([]);
                   setConfidentialReviewComments([]);
@@ -1221,12 +1201,7 @@ const postDiscussion = async () => {
                     ? "Loading submissions..."
                     : "Search submission by title"
                 }
-                value={
-                  availableSubmissions.find(
-                    (submission) =>
-                      String(submission.id) === selectedSubmissionId
-                  )?.title || ""
-                }
+                value={organizerSubmissionSearch}
                 onChange={(e) =>
                   handleOrganizerSubmissionChange(e.target.value)
                 }

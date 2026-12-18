@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import api from "../api";
 
 
@@ -10,9 +10,40 @@ interface Exhibitor {
   description: string | null;
 }
 
+function errorMessage(err: any, fallback: string): string {
+  const detail = err?.response?.data?.detail;
+  return typeof detail === "string" ? detail : detail ? JSON.stringify(detail) : err?.message || fallback;
+}
+
+type Conference = { id: number; name?: string; title?: string };
+const conferenceName = (c: Conference) => c.name || c.title || `Conference ${c.id}`;
+
 export default function ExhibitorsPage() {
   const [exhibitors, setExhibitors] = useState<Exhibitor[]>([]);
-  const [conferenceId, setConferenceId] = useState(localStorage.getItem("selected_conference_id") || "");
+  const [conferenceId, setConferenceId] = useState("");
+  const [conferences, setConferences] = useState<Conference[]>([]);
+  const [search, setSearch] = useState("");
+  const [loadingChoices, setLoadingChoices] = useState(true);
+  const [choicesError, setChoicesError] = useState("");
+  const [listError, setListError] = useState("");
+  const [loadedId, setLoadedId] = useState("");
+  const selected = conferences.find(c => String(c.id) === conferenceId);
+  const filtered = conferences.filter(c => String(c.id) === conferenceId || conferenceName(c).toLowerCase().includes(search.trim().toLowerCase()));
+  useEffect(() => {
+    let active = true;
+    api.get("/conferences/").then(res => {
+      if (!active) return;
+      const list: Conference[] = Array.isArray(res.data) ? res.data : [];
+      setConferences(list);
+      const saved = list.find(c => String(c.id) === localStorage.getItem("selected_conference_id")) || list[0];
+      if (saved) {
+        setConferenceId(String(saved.id));
+        localStorage.setItem("selected_conference_id", String(saved.id));
+      }
+    }).catch(err => { if (active) setChoicesError(errorMessage(err, "Failed to load conferences.")); })
+      .finally(() => { if (active) setLoadingChoices(false); });
+    return () => { active = false; };
+  }, []);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -24,21 +55,25 @@ export default function ExhibitorsPage() {
     description: "",
   });
 
-  const fetchExhibitors = async () => {
-    if (!conferenceId) { setError("Select a conference on the Conferences page first."); setLoading(false); return; }
+  const fetchExhibitors = useCallback(async (id: string, active: () => boolean = () => true) => {
+    if (!id) return;
+    setLoading(true);
+    setListError("");
     try {
-      const res = await api.get(`/exhibitors/?conference_id=${Number(conferenceId)}`);
-      setExhibitors(res.data);
-    } catch {
-      setError("Failed to load exhibitors.");
+      const res = await api.get(`/exhibitors/?conference_id=${Number(id)}`);
+      if (active()) { setExhibitors(res.data); setLoadedId(id); }
+    } catch (err: any) {
+      if (active()) { setExhibitors([]); setLoadedId(id); setListError(errorMessage(err, "Failed to load exhibitors.")); }
     } finally {
-      setLoading(false);
+      if (active()) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    if (conferenceId) fetchExhibitors();
-  }, [conferenceId]);
+    let active = true;
+    if (conferenceId) void fetchExhibitors(conferenceId, () => active);
+    return () => { active = false; };
+  }, [conferenceId, fetchExhibitors]);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -50,6 +85,7 @@ export default function ExhibitorsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selected) { setError("Choose a conference first."); return; }
     if (!form.name.trim()) {
       setError("Exhibitor name is required.");
       return;
@@ -59,16 +95,16 @@ export default function ExhibitorsPage() {
     setSuccess("");
     try {
       await api.post("/exhibitors/", {
-        conference_id: CONFERENCE_ID,
+        conference_id: Number(conferenceId),
         name: form.name.trim(),
         booth_location: form.booth_location.trim() || null,
         description: form.description.trim() || null,
       });
       setSuccess("Exhibitor added successfully.");
       setForm({ name: "", booth_location: "", description: "" });
-      fetchExhibitors();
+      await fetchExhibitors(conferenceId);
     } catch (err: any) {
-      setError(err?.response?.data?.detail ?? "Failed to add exhibitor.");
+      setError(errorMessage(err, "Failed to add exhibitor."));
     } finally {
       setSubmitting(false);
     }
@@ -77,6 +113,25 @@ export default function ExhibitorsPage() {
   return (
     <div style={styles.page}>
       <h1 style={styles.heading}>Exhibitor Management</h1>
+
+      <section style={styles.card}>
+        <label style={styles.row}>Search conference by name
+          <input style={styles.input} value={search} onChange={e => setSearch(e.target.value)} placeholder="Type conference name" />
+        </label>
+        <label style={styles.row}>Conference
+          <select style={styles.select} value={conferenceId} disabled={loadingChoices || submitting} onChange={e => {
+            const id = e.target.value;
+            setConferenceId(id);
+            setLoadedId("");
+            setError(""); setSuccess(""); setListError("");
+            if (id) localStorage.setItem("selected_conference_id", id);
+          }}>
+            <option value="">Choose a conference</option>
+            {filtered.map(c => <option key={c.id} value={c.id}>{conferenceName(c)}</option>)}
+          </select>
+        </label>
+        {loadingChoices ? <p role="status">Loading conferences...</p> : choicesError ? <p role="alert" style={styles.errorMsg}>{choicesError}</p> : !conferences.length ? <p>No conferences available.</p> : !conferences.some(c => conferenceName(c).toLowerCase().includes(search.trim().toLowerCase())) ? <p>No matching conferences. Clear your search to see all options.</p> : null}
+      </section>
 
       {/* ── Add Exhibitor Form ── */}
       <section style={styles.card}>
@@ -118,10 +173,10 @@ export default function ExhibitorsPage() {
             />
           </div>
 
-          {error && <p style={styles.errorMsg}>{error}</p>}
-          {success && <p style={styles.successMsg}>{success}</p>}
+          {error && <p role="alert" style={styles.errorMsg}>{error}</p>}
+          {success && <p role="status" style={styles.successMsg}>{success}</p>}
 
-          <button type="submit" disabled={submitting} style={styles.btn}>
+          <button type="submit" disabled={submitting || !selected || loadingChoices} style={styles.btn}>
             {submitting ? "Adding…" : "Add Exhibitor"}
           </button>
         </form>
@@ -129,9 +184,13 @@ export default function ExhibitorsPage() {
 
       {/* ── Exhibitors Table ── */}
       <section style={styles.card}>
-        <h2 style={styles.subheading}>Exhibitors for Conference #{CONFERENCE_ID}</h2>
-        {loading ? (
+        <h2 style={styles.subheading}>Exhibitors for  {selected ? conferenceName(selected) : "selected conference"}</h2>
+        {!selected ? (
+          <p style={styles.muted}>Choose a conference to view records.</p>
+        ) : loading || loadedId !== conferenceId ? (
           <p style={styles.muted}>Loading…</p>
+        ) : listError ? (
+          <p role="alert" style={styles.errorMsg}>{listError}</p>
         ) : exhibitors.length === 0 ? (
           <p style={styles.muted}>No exhibitors added yet.</p>
         ) : (

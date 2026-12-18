@@ -1,189 +1,154 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import api from "../api";
 
-type ConferenceOption = { id: number; name: string; start_date?: string; end_date?: string; };
-type Speaker = { id: number; name: string; email: string; };
-type SessionItem = { id: number; conference_id: number; title: string; speaker_id?: number | null; speaker_confirmed?: boolean; start_time: string; end_time: string; location: string; room_capacity: number; expected_attendees: number; };
-type Agenda = { conference: ConferenceOption; sessions: SessionItem[]; };
-
+type Conference = { id: number; name?: string; title?: string; start_date?: string; end_date?: string };
+type Speaker = { id: number; name?: string; username?: string; email?: string };
+type Session = { id: number; conference_id: number; title: string; speaker_id?: number | null; speaker_name?: string; start_time: string; end_time: string; location: string; room_capacity: number; expected_attendees?: number };
+type AgendaResponse = { conference: Conference; sessions: Session[] };
 const initialForm = { conference_id: "", title: "", speaker_id: "", start_time: "", end_time: "", location: "", room_capacity: "", expected_attendees: "" };
-
-function formatTime(value: string) {
-  return new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+const conferenceLabel = (c: Conference) => c.name || c.title || `Conference ${c.id}`;
+const speakerLabel = (s: Speaker) => s.name || s.username || s.email || `Speaker ${s.id}`;
+function errorText(error: unknown, fallback: string): string {
+  const e = error as { response?: { status?: number; data?: { detail?: unknown } }; message?: string };
+  const detail = e?.response?.data?.detail;
+  if (typeof detail === "string") return detail;
+  if (detail != null) return JSON.stringify(detail);
+  return e?.response?.status === 403 ? "Access denied (403)." : e?.message || fallback;
 }
 
 export default function SessionsPage() {
   const isOrganizer = localStorage.getItem("role") === "organizer";
-
   const [conferenceId, setConferenceId] = useState("");
   const [conferenceSearch, setConferenceSearch] = useState("");
   const [agenda, setAgenda] = useState<AgendaResponse | null>(null);
-  const [sessions, setSessions] = useState<Session[]>([]);
   const [conferences, setConferences] = useState<Conference[]>([]);
   const [speakers, setSpeakers] = useState<Speaker[]>([]);
   const [speakerSearch, setSpeakerSearch] = useState("");
   const [assignSpeakerIds, setAssignSpeakerIds] = useState<Record<number, string>>({});
   const [assignSpeakerSearch, setAssignSpeakerSearch] = useState<Record<number, string>>({});
-
-  const [form, setForm] = useState({
-    conference_id: "",
-    title: "",
-    speaker_id: "",
-    start_time: "",
-    end_time: "",
-    location: "",
-    room_capacity: "",
-    expected_attendees: "",
-  });
-
+  const [form, setForm] = useState(initialForm);
   const [loading, setLoading] = useState(false);
+  const [loadingChoices, setLoadingChoices] = useState(true);
+  const [loadingAgenda, setLoadingAgenda] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [sessionFilter, setSessionFilter] = useState("");
+  const busy = loading || loadingAgenda || loadingChoices;
+  const conferenceChoice = (c: Conference) => conferences.filter(x => conferenceLabel(x) === conferenceLabel(c)).length > 1 ? `${conferenceLabel(c)} (#${c.id})` : conferenceLabel(c);
+  const speakerChoice = (s: Speaker) => speakers.filter(x => speakerLabel(x) === speakerLabel(s)).length > 1 ? `${speakerLabel(s)} (#${s.id})` : speakerLabel(s);
+  const selectedConference = conferences.find(c => String(c.id) === conferenceId);
+  const sessions = (agenda?.sessions ?? []).filter(s => `${s.title} ${s.location}`.toLowerCase().includes(sessionFilter.trim().toLowerCase()));
 
-  const selectedConference = useMemo(() => conferences.find((conference) => String(conference.id) === form.conference_id), [conferences, form.conference_id]);
-  const filteredSessions = useMemo(() => {
-    if (!agenda) return [];
-
-    const searchText = sessionFilter.trim().toLowerCase();
-
-    if (!searchText) {
-      return agenda.sessions;
-    }
-
-    return agenda.sessions.filter((session) =>
-      session.title.toLowerCase().includes(searchText) ||
-      session.location.toLowerCase().includes(searchText)
-    );
-  }, [agenda, sessionFilter]);
-
-  async function loadChoices() {
-    try {
-      if (!isOrganizer) {
-        const conferenceResponse = await api.get("/conferences/");
-        setConferences(conferenceResponse.data);
-        return;
+  useEffect(() => {
+    let active = true;
+    async function loadChoices() {
+      try {
+        const response = await api.get("/conferences/");
+        if (!active) return;
+        const list: Conference[] = Array.isArray(response.data) ? response.data : [];
+        setConferences(list);
+        const saved = localStorage.getItem("selected_conference_id");
+        const selected = list.find(c => String(c.id) === saved) || list[0];
+        if (selected) {
+          const id = String(selected.id);
+          setConferenceId(id);
+          setConferenceSearch(list.filter(c => conferenceLabel(c) === conferenceLabel(selected)).length > 1 ? `${conferenceLabel(selected)} (#${selected.id})` : conferenceLabel(selected));
+          setForm(prev => ({ ...prev, conference_id: id }));
+          localStorage.setItem("selected_conference_id", id);
+        }
+        try {
+          const response = await api.get(isOrganizer ? "/sessions/speakers" : "/users/speakers/");
+          if (active) setSpeakers(Array.isArray(response.data) ? response.data : []);
+        } catch (err) {
+          if (active && isOrganizer) setError(errorText(err, "Unable to load speakers."));
+        }
+      } catch (err) {
+        if (active) setError(errorText(err, "Unable to load conferences."));
+      } finally {
+        if (active) setLoadingChoices(false);
       }
-
-      const [conferenceResponse, speakerResponse] = await Promise.all([api.get("/conferences/"), api.get("/sessions/speakers")]);
-      setConferences(conferenceResponse.data);
-      setSpeakers(speakerResponse.data);
-    } catch (caughtError: any) {
-      setError(caughtError.response?.data?.detail || "Unable to load conference and speaker choices.");
     }
-  }
+    void loadChoices();
+    return () => { active = false; };
+  }, [isOrganizer]);
 
-  async function loadAgenda(conferenceId: string) {
-    if (!conferenceId) return;
+  function selectConference(value: string) {
+    setConferenceSearch(value);
+    const matches = conferences.filter(c => conferenceChoice(c) === value);
+    const id = matches.length === 1 ? String(matches[0].id) : "";
+    setConferenceId(id);
+    setForm(prev => ({ ...prev, conference_id: id }));
+    setAgenda(null);
+    setError("");
+    setSuccess("");
+    if (id) localStorage.setItem("selected_conference_id", id);
+  }
+  function selectSpeaker(value: string) {
+    setSpeakerSearch(value);
+    const matches = speakers.filter(s => speakerChoice(s) === value);
+    setForm(prev => ({ ...prev, speaker_id: matches.length === 1 ? String(matches[0].id) : "" }));
+  }
+  function speakerName(id?: number | null) {
+    if (id == null) return "Not assigned";
+    const speaker = speakers.find(s => s.id === id);
+    return speaker ? speakerLabel(speaker) : `Speaker ${id}`;
+  }
+  async function loadAgenda(id: string) {
+    if (!id) return;
+    setLoadingAgenda(true);
+    setError("");
     try {
-      setError("");
       const response = await api.get(`/conferences/${id}/agenda`);
       setAgenda(response.data);
-      setSessions(response.data.sessions ?? []);
-    } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to load conference agenda.");
+    } catch (err) {
+      setError(errorText(err, "Failed to load conference agenda."));
       setAgenda(null);
-    }
+    } finally { setLoadingAgenda(false); }
   }
-
-  useEffect(() => { loadChoices(); }, []);
-
   async function createSession(event: FormEvent) {
     event.preventDefault();
+    if (!isOrganizer || busy) return;
+    if (!selectedConference) { setError("Select a valid conference."); return; }
+    if (speakerSearch && !form.speaker_id) { setError("Select a valid speaker or clear the speaker field."); return; }
     const capacity = Number(form.room_capacity);
     const attendees = Number(form.expected_attendees);
     const start = new Date(form.start_time);
     const end = new Date(form.end_time);
-    if (end <= start) { setError("The end time must be after the start time."); return; }
-    if (attendees > capacity) { setError("Expected attendees cannot be greater than room capacity."); return; }
-    if (selectedConference?.start_date && selectedConference?.end_date) {
-      const conferenceStart = new Date(`${selectedConference.start_date}T00:00:00`);
-      const conferenceEnd = new Date(`${selectedConference.end_date}T23:59:59`);
-      if (start < conferenceStart || end > conferenceEnd) { setError("Session times must be within the selected conference dates."); return; }
+    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) { setError("The end time must be after the start time."); return; }
+    if (!Number.isInteger(capacity) || capacity < 1 || !Number.isInteger(attendees) || attendees < 0 || attendees > capacity) { setError("Expected attendees must be between zero and room capacity."); return; }
+    if (selectedConference.start_date && selectedConference.end_date) {
+      const first = new Date(`${selectedConference.start_date.slice(0, 10)}T00:00:00`);
+      const last = new Date(`${selectedConference.end_date.slice(0, 10)}T23:59:59`);
+      if (start < first || end > last) { setError("Session times must be within the selected conference dates."); return; }
     }
+    setLoading(true); setError(""); setSuccess("");
     try {
-      setLoading(true); setError("");
-      await api.post("/sessions/", { conference_id: Number(form.conference_id), title: form.title, speaker_id: form.speaker_id ? Number(form.speaker_id) : null, start_time: start.toISOString(), end_time: end.toISOString(), location: form.location, room_capacity: capacity, expected_attendees: attendees });
-      const conferenceId = form.conference_id;
-      setForm(initialForm);
-      setSelectedConferenceId(conferenceId);
+      await api.post("/sessions/", { conference_id: Number(conferenceId), title: form.title, speaker_id: form.speaker_id ? Number(form.speaker_id) : null, start_time: start.toISOString(), end_time: end.toISOString(), location: form.location, room_capacity: capacity, expected_attendees: attendees });
+      setForm({ ...initialForm, conference_id: conferenceId });
+      setSpeakerSearch("");
+      setSuccess("Session created successfully.");
       await loadAgenda(conferenceId);
-    } catch (caughtError: any) {
-      setError(caughtError.response?.data?.detail || "Unable to create the session.");
-    } finally { setLoading(false); }
+    } catch (err) { setError(errorText(err, "Unable to create the session.")); }
+    finally { setLoading(false); }
   }
-
   async function assignSpeaker(sessionId: number) {
+    if (!isOrganizer || busy) return;
     const speakerId = assignSpeakerIds[sessionId];
-
-    if (!speakerId) {
-      setError("Please select a speaker from the suggestions.");
-      return;
-    }
-
-    if (!speakers.some((s) => String(s.id) === speakerId)) {
-      setError("Please select a valid speaker from the suggestions.");
-      return;
-    }
-
+    if (!speakers.some(s => String(s.id) === speakerId)) { setError("Select a valid speaker from the suggestions."); return; }
+    setLoading(true); setError(""); setSuccess("");
     try {
-      setError("");
-
-      await api.post(`/sessions/${sessionId}/assign-speaker`, {
-        speaker_id: Number(speakerId),
-      });
-
-      if (conferenceId) {
-        await loadAgenda(Number(conferenceId));
-      }
-    } catch (err: any) {
-      setError(err.response?.data?.detail || "Failed to assign speaker.");
-    }
+      await api.post(`/sessions/${sessionId}/assign-speaker`, { speaker_id: Number(speakerId) });
+      setSuccess("Speaker assigned successfully.");
+      await loadAgenda(conferenceId);
+    } catch (err) { setError(errorText(err, "Failed to assign speaker.")); }
+    finally { setLoading(false); }
   }
-
-  function handleLoadAgenda(e: React.FormEvent) {
-    e.preventDefault();
-
-    if (!conferenceId) {
-      setError("Please select a conference from the suggestions.");
-      return;
-    }
-
-    loadAgenda(Number(conferenceId));
+  function handleLoadAgenda(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    if (!selectedConference) { setError("Select a valid conference from the suggestions."); return; }
+    void loadAgenda(conferenceId);
   }
-
-  useEffect(() => {
-    api.get("/conferences/")
-      .then((res) => {
-        const list: Conference[] = res.data ?? [];
-        setConferences(list);
-
-        const saved = localStorage.getItem("selected_conference_id");
-        const selected = list.find((c) => String(c.id) === saved) || list[0];
-
-        if (selected) {
-          const id = String(selected.id);
-          const name = selected.name || selected.title || `Conference ${id}`;
-
-          setConferenceId(id);
-          setConferenceSearch(name);
-          setForm((prev) => ({
-            ...prev,
-            conference_id: prev.conference_id || id,
-          }));
-        }
-      })
-      .catch(() => setError("Unable to load conferences. Please refresh the page."));
-
-    api.get("/users/speakers/")
-      .then((res) => setSpeakers(res.data ?? []))
-      .catch(() => setSpeakers([]));
-  }, []);
-
-  useEffect(() => {
-    if (conferenceId) {
-      const name = conferenceName(conferenceId);
-      setConferenceSearch(name);
-    }
-  }, [conferenceId, conferences]);
 
   return (
     <main style={styles.page}>
@@ -193,6 +158,10 @@ export default function SessionsPage() {
       </header>
 
       {error && <p role="alert" style={styles.error}>{error}</p>}
+      {success && <p role="status" style={styles.muted}>{success}</p>}
+      {loadingChoices && <p role="status" style={styles.muted}>Loading conferences...</p>}
+      {!loadingChoices && !conferences.length && <p style={styles.muted}>No conferences available.</p>}
+      {loadingAgenda && <p role="status" style={styles.muted}>Loading agenda...</p>}
 
       {isOrganizer && (
         <section style={styles.section}>
@@ -205,7 +174,8 @@ export default function SessionsPage() {
                 style={styles.input}
                 list="session-conferences"
                 value={conferenceSearch}
-                onChange={(e) => selectConference(e.target.value, "form")}
+                disabled={busy}
+                onChange={(e) => selectConference(e.target.value)}
                 placeholder="Search conference by name"
                 required
               />
@@ -213,7 +183,7 @@ export default function SessionsPage() {
                 {conferences.map((c) => (
                   <option
                     key={c.id}
-                    value={c.name || c.title || `Conference ${c.id}`}
+                    value={conferenceChoice(c)}
                   />
                 ))}
               </datalist>
@@ -243,7 +213,7 @@ export default function SessionsPage() {
                 {speakers.map((sp) => (
                   <option
                     key={sp.id}
-                    value={sp.name || sp.username || sp.email || `Speaker ${sp.id}`}
+                    value={speakerChoice(sp)}
                   />
                 ))}
               </datalist>
@@ -307,7 +277,7 @@ export default function SessionsPage() {
               />
             </label>
 
-            <button type="submit" disabled={loading} style={styles.button}>
+            <button type="submit" disabled={busy || !selectedConference} style={styles.button}>
               {loading ? "Creating..." : "Create Session"}
             </button>
           </form>
@@ -324,7 +294,8 @@ export default function SessionsPage() {
               style={styles.input}
               list="agenda-conferences"
               value={conferenceSearch}
-              onChange={(e) => selectConference(e.target.value, "agenda")}
+                disabled={busy}
+              onChange={(e) => selectConference(e.target.value)}
               placeholder="Search conference by name"
               required
             />
@@ -332,23 +303,26 @@ export default function SessionsPage() {
               {conferences.map((c) => (
                 <option
                   key={c.id}
-                  value={c.name || c.title || `Conference ${c.id}`}
+                  value={conferenceChoice(c)}
                 />
               ))}
             </datalist>
           </label>
 
-          <button type="submit" style={styles.secondaryButton}>
+          <button type="submit" disabled={busy || !selectedConference} style={styles.secondaryButton}>
             Load Agenda
           </button>
         </form>
 
         {agenda && (
           <div style={styles.agenda}>
-            <h3 style={styles.agendaTitle}>{agenda.conference.name}</h3>
+            <h3 style={styles.agendaTitle}>{conferenceLabel(agenda.conference)}</h3>
+            <label style={styles.label}>Search sessions
+              <input style={styles.input} value={sessionFilter} onChange={e => setSessionFilter(e.target.value)} placeholder="Search title or room" />
+            </label>
 
             {sessions.length === 0 ? (
-              <p style={styles.muted}>No sessions found.</p>
+              <p style={styles.muted}>{sessionFilter.trim() ? "No sessions match your search." : "No sessions found."}</p>
             ) : (
               <ol style={styles.sessionList}>
                 {sessions.map((session) => (
@@ -365,7 +339,7 @@ export default function SessionsPage() {
                     </p>
 
                     <p style={styles.sessionMeta}>
-                      Speaker: {speakerName(session.speaker_id)}
+                      Speaker: {session.speaker_name || speakerName(session.speaker_id)}
                     </p>
 
                     {isOrganizer && (
@@ -380,8 +354,7 @@ export default function SessionsPage() {
                             const value = e.target.value;
                             const selected = speakers.find(
                               (sp) =>
-                                (sp.name || sp.username || sp.email ||
-                                  `Speaker ${sp.id}`) === value
+                                speakerChoice(sp) === value
                             );
 
                             setAssignSpeakerSearch((prev) => ({
@@ -400,7 +373,7 @@ export default function SessionsPage() {
                           {speakers.map((sp) => (
                             <option
                               key={sp.id}
-                              value={sp.name || sp.username || sp.email || `Speaker ${sp.id}`}
+                              value={speakerChoice(sp)}
                             />
                           ))}
                         </datalist>
@@ -408,6 +381,7 @@ export default function SessionsPage() {
                         <button
                           type="button"
                           style={styles.secondaryButton}
+                          disabled={busy}
                           onClick={() => assignSpeaker(session.id)}
                         >
                           Assign Speaker
@@ -537,5 +511,3 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 8,
   },
 };
-
-export default SessionsPage;

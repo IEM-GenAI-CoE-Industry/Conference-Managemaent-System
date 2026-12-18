@@ -36,6 +36,7 @@ export default function RegistrationPage() {
   const role = localStorage.getItem("role") || "participant";
 
   const [conferences, setConferences] = useState<Conference[]>([]);
+  const [conferenceSearch, setConferenceSearch] = useState("");
   const [categories, setCategories] = useState<Category[]>([]);
   const [conferenceId, setConferenceId] = useState(
     localStorage.getItem("selected_conference_id") || ""
@@ -78,6 +79,7 @@ export default function RegistrationPage() {
         localStorage.setItem("selected_conference_id", selected);
       } else {
         setConferenceId("");
+        localStorage.removeItem("selected_conference_id");
       }
 
       // Load server-approved registration categories and fees.
@@ -120,6 +122,15 @@ export default function RegistrationPage() {
     (item) => String(item.id) === conferenceId
   );
 
+  const filteredConferences = conferences.filter((item) =>
+    (item.name || item.title || `Conference #${item.id}`)
+      .toLowerCase()
+      .includes(conferenceSearch.trim().toLowerCase())
+  );
+  const visibleConferences = selected && !filteredConferences.some((item) => item.id === selected.id)
+    ? [selected, ...filteredConferences]
+    : filteredConferences;
+
   const selectedCategory = useMemo(
     () => categories.find((item) => item.value === category),
     [categories, category]
@@ -128,7 +139,7 @@ export default function RegistrationPage() {
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!conferenceId) {
+    if (!selected) {
       setMessage("Choose a conference before registering.");
       return;
     }
@@ -187,6 +198,21 @@ export default function RegistrationPage() {
           </p>
         ) : (
           <form onSubmit={submit} style={styles.form}>
+            <label style={styles.label} htmlFor="conference-search">
+              Search conferences by name
+              <input
+                id="conference-search"
+                type="search"
+                value={conferenceSearch}
+                onChange={(event) => setConferenceSearch(event.target.value)}
+                placeholder="Enter conference name"
+                style={styles.input}
+              />
+            </label>
+            {filteredConferences.length === 0 && (
+              <p role="status">No matching conferences. Try another name. Your current selection is unchanged.</p>
+            )}
+
             <label style={styles.label} htmlFor="conference-picker">
               Conference
 
@@ -197,14 +223,18 @@ export default function RegistrationPage() {
                 onChange={(event) => {
                   const value = event.target.value;
                   setConferenceId(value);
-                  localStorage.setItem("selected_conference_id", value);
+                  if (value) {
+                    localStorage.setItem("selected_conference_id", value);
+                  } else {
+                    localStorage.removeItem("selected_conference_id");
+                  }
                   setMessage("");
                 }}
                 style={styles.input}
               >
                 <option value="">Select a conference</option>
 
-                {conferences.map((item) => (
+                {visibleConferences.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name || item.title || `Conference #${item.id}`}
                   </option>
@@ -277,7 +307,7 @@ export default function RegistrationPage() {
             <button
               className="register-button"
               type="submit"
-              disabled={loading || !conferenceId}
+              disabled={loading || !selected}
             >
               {loading ? "Registering..." : "Confirm registration"}
             </button>

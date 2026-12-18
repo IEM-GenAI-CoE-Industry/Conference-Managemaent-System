@@ -1,15 +1,24 @@
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import api from "../api";
 
-type Conference = { id: number; name: string };
-type Announcement = { id: number; title: string; message: string; conference_id: number; audience: string; scheduled_for?: string | null; delivery_channel: string; };
+type Conference = { id: number; name?: string; title?: string };
+const getConferenceName = (c: Conference) => c.name || c.title || `Conference ${c.id}`;
+function errorMessage(err: any, fallback: string): string {
+  const detail = err?.response?.data?.detail;
+  return typeof detail === "string" ? detail : detail ? JSON.stringify(detail) : err?.message || fallback;
+}
 
-const initialForm = { conference_id: "", title: "", message: "", audience: "all attendees", scheduled_for: "", delivery_channel: "in-app" };
+type Announcement = { id: number; title: string; message: string; conference_id: number; audience: string; scheduled_for?: string | null; delivery_channel: string; created_at?: string; };
+
+
 
 export default function AnnouncementsPage() {
+  const isOrganizer = localStorage.getItem("role") === "organizer";
+  const [loadedId, setLoadedId] = useState("");
+  const [listError, setListError] = useState("");
   const [conferences, setConferences] = useState<Conference[]>([]);
-  const [conferenceId, setConferenceId] = useState("");
+
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
 
   const [createConferenceId, setCreateConferenceId] = useState("");
@@ -55,17 +64,19 @@ export default function AnnouncementsPage() {
         setConferences(data);
 
         if (data.length > 0) {
-          const firstConference = data[0];
+          const firstConference = data.find((c: Conference) => String(c.id) === localStorage.getItem("selected_conference_id")) || data[0];
           const firstId = String(firstConference.id);
           const firstName = getConferenceName(firstConference);
 
+          localStorage.setItem("selected_conference_id", firstId);
+          setCreateConferenceId(firstId);
+          setCreateSearch(firstName);
           setLookupConferenceId(firstId);
           setLookupSearch(firstName);
         }
       } catch (err: any) {
         setError(
-          err.response?.data?.detail ||
-            "Failed to load conferences."
+          errorMessage(err, "Failed to load conferences.")
         );
       } finally {
         setLoadingConferences(false);
@@ -77,19 +88,23 @@ export default function AnnouncementsPage() {
 
   function handleConferenceSearch(
     value: string,
-    type: "create" | "lookup"
+    _type: "create" | "lookup"
   ) {
     const selected = conferenceOptions.find(
       (conference) => conference.name === value
     );
 
-    if (type === "create") {
-      setCreateSearch(value);
-      setCreateConferenceId(selected?.id || "");
-    } else {
-      setLookupSearch(value);
-      setLookupConferenceId(selected?.id || "");
-    }
+    setCreateSearch(value);
+    setLookupSearch(value);
+    setCreateConferenceId(selected?.id || "");
+    setLookupConferenceId(selected?.id || "");
+    setAnnouncements([]);
+    setLoadedId("");
+    setListError("");
+    setError("");
+    setSuccess("");
+    if (selected) localStorage.setItem("selected_conference_id", selected.id);
+
   }
 
   async function loadAnnouncements(
@@ -102,6 +117,7 @@ export default function AnnouncementsPage() {
 
     try {
       setLoadingAnnouncements(true);
+      setListError("");
       setError("");
       setSuccess("");
 
@@ -112,11 +128,10 @@ export default function AnnouncementsPage() {
       });
 
       setAnnouncements(response.data);
+      setLoadedId(conferenceId);
     } catch (err: any) {
-      setError(
-        err.response?.data?.detail ||
-          "Failed to load announcements."
-      );
+      setListError(errorMessage(err, "Failed to load announcements."));
+      setLoadedId(conferenceId);
       setAnnouncements([]);
     } finally {
       setLoadingAnnouncements(false);
@@ -152,8 +167,7 @@ export default function AnnouncementsPage() {
         message: "",
       });
 
-      setCreateConferenceId("");
-      setCreateSearch("");
+      localStorage.setItem("selected_conference_id", selectedId);
 
       setLookupConferenceId(selectedId);
       setLookupSearch(selectedName);
@@ -163,8 +177,7 @@ export default function AnnouncementsPage() {
       setSuccess("Announcement created successfully.");
     } catch (err: any) {
       setError(
-        err.response?.data?.detail ||
-          "Failed to create announcement."
+        errorMessage(err, "Failed to create announcement.")
       );
     } finally {
       setLoading(false);
@@ -248,7 +261,7 @@ export default function AnnouncementsPage() {
                     )
                   }
                   required
-                  disabled={loadingConferences}
+                  disabled={loadingConferences || loadingAnnouncements || loading}
                   style={styles.input}
                   placeholder={
                     loadingConferences
@@ -270,7 +283,7 @@ export default function AnnouncementsPage() {
               <button
                 type="submit"
                 disabled={
-                  loading ||
+                  loading || loadingAnnouncements ||
                   loadingConferences ||
                   !createConferenceId
                 }
@@ -308,7 +321,7 @@ export default function AnnouncementsPage() {
                       "lookup"
                     )
                   }
-                  disabled={loadingConferences}
+                  disabled={loadingConferences || loadingAnnouncements || loading}
                   style={styles.lookupInput}
                 />
 
@@ -325,7 +338,7 @@ export default function AnnouncementsPage() {
               <button
                 type="submit"
                 disabled={
-                  loadingAnnouncements ||
+                  loadingAnnouncements || loading ||
                   loadingConferences ||
                   !lookupConferenceId
                 }
@@ -348,6 +361,10 @@ export default function AnnouncementsPage() {
             <p style={styles.emptyState}>
               Loading announcements...
             </p>
+          ) : listError ? (
+            <p role="alert" style={styles.error}>{listError}</p>
+          ) : !lookupConferenceId || loadedId !== lookupConferenceId ? (
+            <p style={styles.emptyState}>Select a conference and click Load to view announcements.</p>
           ) : announcements.length === 0 ? (
             <p style={styles.emptyState}>
               No announcements found for this conference.
@@ -369,7 +386,7 @@ export default function AnnouncementsPage() {
 
                   <div style={styles.meta}>
                     <span>
-                      Conference {announcement.conference_id}
+                      {conferenceOptions.find(c => c.id === String(announcement.conference_id))?.name || `Conference ${announcement.conference_id}`}
                     </span>
 
                     {announcement.created_at && (
@@ -585,5 +602,3 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 8,
   },
 };
-
-export default AnnouncementsPage;

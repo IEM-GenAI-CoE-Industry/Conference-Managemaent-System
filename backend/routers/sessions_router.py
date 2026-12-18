@@ -7,7 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend import models
-from backend.auth import get_current_user, require_role, get_current_user
+from backend.auth import get_current_user, require_role
 from backend.database import get_db
 
 
@@ -19,6 +19,7 @@ class SessionCreate(BaseModel):
     conference_id: int = Field(gt=0)
     title: str = Field(min_length=1, max_length=200)
     speaker_id: Optional[int] = Field(default=None, gt=0)
+    submission_id: Optional[int] = Field(default=None, gt=0)
     start_time: datetime
     end_time: datetime
     location: str = Field(min_length=1, max_length=250)
@@ -226,7 +227,15 @@ def create_session(
                 "This speaker is already assigned to an overlapping session",
             )
 
+    if payload.submission_id is not None:
+        submission = db.get(models.Submission, payload.submission_id)
+        if not submission or submission.conference_id != conference.id:
+            raise HTTPException(404, "Submission not found in this conference")
+        if submission.status not in ("accepted", "final_accepted", "camera_ready_submitted"):
+            raise HTTPException(400, "Only accepted submissions can be scheduled")
+
     session = models.Session(
+        submission_id=payload.submission_id,
         conference_id=conference.id,
         title=payload.title,
         speaker_id=payload.speaker_id,
@@ -301,14 +310,26 @@ def get_my_presentations(
     """
     Fetch conference presentation slots assigned to the logged-in author's accepted submissions. (M-17)
     """
-    author_submissions = db.query(Submission).filter(Submission.author_id == current_user.id).all()
+    author_submissions = (
+        db.query(models.Submission)
+        .filter(
+            models.Submission.author_id == current_user.id,
+            models.Submission.status.in_(["accepted", "final_accepted", "camera_ready_submitted"]),
+        )
+        .all()
+    )
     sub_ids = [sub.id for sub in author_submissions]
-    
     if not sub_ids:
         return []
 
-    presentations = db.query(SessionModel).filter(SessionModel.submission_id.in_(sub_ids)).all()
-    return [out(p) for p in presentations]
+    presentations = (
+        db.query(models.Session)
+        .filter(models.Session.submission_id.in_(sub_ids))
+        .order_by(models.Session.start_time)
+        .all()
+    )
+    return [session_to_response(p) for p in presentations]
+
 
 @rooms_router.get("/utilization")
 def utilization(conference_id: int, db: Session = Depends(get_db)):

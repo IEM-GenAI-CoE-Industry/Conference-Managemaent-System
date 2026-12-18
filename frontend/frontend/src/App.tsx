@@ -29,9 +29,9 @@ import LandingPage from "./pages/LandingPage";
 
 import {
   canAccessRoute,
-  type AppRole,
+
   roleHome,
-  routeRoles,
+
 } from "./access";
 
 function ProtectedRoute({
