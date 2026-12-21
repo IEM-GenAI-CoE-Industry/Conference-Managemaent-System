@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
-from backend.auth import get_current_user, require_role
+from backend.auth import require_role
 from backend.database import get_db
 from backend.models import Attendance, Feedback, Session as SessionModel, User
 
@@ -14,7 +14,7 @@ class FeedbackCreate(BaseModel):
     comments: Optional[str] = None
 
 @router.post("/")
-def submit_feedback(data: FeedbackCreate, db: Session=Depends(get_db), current_user: User=Depends(get_current_user)):
+def submit_feedback(data: FeedbackCreate, db: Session=Depends(get_db), current_user: User=Depends(require_role("organizer"))):
     session=db.query(SessionModel).filter(SessionModel.id==data.session_id).first()
     if not session: raise HTTPException(404,"Session not found")
     attendance = db.query(Attendance).filter(
@@ -35,7 +35,7 @@ def submit_feedback(data: FeedbackCreate, db: Session=Depends(get_db), current_u
 def list_feedback(
     conference_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role("organizer")),
 ):
     feedback_items = (
         db.query(Feedback)

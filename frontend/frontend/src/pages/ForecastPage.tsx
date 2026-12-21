@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
-import api from "../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import api, { getApiErrorMessage } from "../api";
 
-const CONFERENCE_ID = 1;
+
 
 interface ForecastData {
   registered_count: number;
@@ -12,6 +12,7 @@ interface ForecastData {
   recommended_badges: number;
   recommended_certificates: number;
   alert: string | null;
+  conference_id?: number; conference_name?: string; attendance_rate_source?: string; buffer_percent?: number; assumptions?: string[];
 }
 
 interface StatCardProps {
@@ -31,6 +32,9 @@ function StatCard({ label, value, accent }: StatCardProps) {
 
 export default function ForecastPage() {
   const [forecast, setForecast] = useState<ForecastData | null>(null);
+  const [conferenceId, setConferenceId] = useState("");
+  const [conferences, setConferences] = useState<Array<{id:number; name?:string; title?:string}>>([]);
+  const [loadingConferences, setLoadingConferences] = useState(true);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState("");
 
@@ -38,26 +42,96 @@ export default function ForecastPage() {
   const [configuring, setConfiguring] = useState(false);
   const [configMsg, setConfigMsg] = useState("");
   const [configError, setConfigError] = useState("");
+  const activeConferenceId = useRef("");
 
-  const fetchForecast = async () => {
+  const fetchForecast = useCallback(async (id = conferenceId) => {
+    activeConferenceId.current = id;
+    if (!id) {
+      setForecast(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setForecast(null);
     setFetchError("");
     try {
-      const res = await api.get(`/resources/forecast?conference_id=${CONFERENCE_ID}`);
-      setForecast(res.data);
-    } catch (err: any) {
-      setFetchError(err?.response?.data?.detail ?? "Failed to load forecast.");
+      const res = await api.get("/resources/forecast", {
+        params: { conference_id: Number(id) },
+      });
+      if (activeConferenceId.current === id && String(res.data.conference_id) === id) setForecast(res.data);
+    } catch (err: unknown) {
+      if (activeConferenceId.current === id) setFetchError(getApiErrorMessage(err, "Failed to load forecast."));
     } finally {
-      setLoading(false);
+      if (activeConferenceId.current === id) setLoading(false);
     }
-  };
+  }, [conferenceId]);
 
   useEffect(() => {
-    fetchForecast();
+    let active = true;
+
+    async function loadConferences() {
+      try {
+        const response = await api.get("/conferences/");
+        if (!active) return;
+
+        const list = Array.isArray(response.data) ? response.data : [];
+        setConferences(list);
+        const savedId = localStorage.getItem("selected_conference_id");
+        const selected = list.find((conference: { id: number }) =>
+          String(conference.id) === savedId
+        ) || list[0];
+        const id = selected ? String(selected.id) : "";
+
+        setConferenceId(id);
+        if (id) {
+          localStorage.setItem("selected_conference_id", id);
+        } else {
+          localStorage.removeItem("selected_conference_id");
+          setLoading(false);
+          setFetchError("No conferences are available for forecasting.");
+        }
+      } catch (err: unknown) {
+        if (active) {
+          setFetchError(getApiErrorMessage(err, "Unable to load conferences."));
+          setLoading(false);
+        }
+      } finally {
+        if (active) setLoadingConferences(false);
+      }
+    }
+
+    void loadConferences();
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    if (conferenceId) void fetchForecast(conferenceId);
+    else setLoading(false);
+  }, [conferenceId, fetchForecast]);
+
+  function selectConference(id: string) {
+    activeConferenceId.current = id;
+    setConferenceId(id);
+    setForecast(null);
+    setFetchError("");
+    if (id) {
+      localStorage.setItem("selected_conference_id", id);
+      setLoading(true);
+    } else {
+      localStorage.removeItem("selected_conference_id");
+      setLoading(false);
+      setFetchError("Select a conference to load its forecast.");
+    }
+  }
 
   const handleConfigSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!conferenceId) {
+      setConfigError("Select a conference before updating its forecast settings.");
+      return;
+    }
     const rate = parseFloat(rateInput);
     if (isNaN(rate) || rate < 0 || rate > 100) {
       setConfigError("Enter a value between 0 and 100.");
@@ -68,26 +142,46 @@ export default function ForecastPage() {
     setConfigError("");
     try {
       await api.post(
-        `/resources/forecast/config?conference_id=${CONFERENCE_ID}`,
+        `/resources/forecast/config?conference_id=${Number(conferenceId)}`,
         { attendance_rate_percent: rate }
       );
       setConfigMsg(`Attendance rate set to ${rate}%. Refreshing forecast…`);
       setRateInput("");
-      await fetchForecast();
+      await fetchForecast(conferenceId);
       setConfigMsg(`Attendance rate updated to ${rate}%.`);
-    } catch (err: any) {
-      setConfigError(err?.response?.data?.detail ?? "Failed to update config.");
+    } catch (err: unknown) {
+      setConfigError(getApiErrorMessage(err, "Failed to update config."));
     } finally {
       setConfiguring(false);
     }
   };
 
+  async function clearOverride() {
+    if (!conferenceId) return;
+    setConfiguring(true);
+    setConfigMsg("");
+    setConfigError("");
+    try {
+      await api.delete("/resources/forecast/config", { params: { conference_id: Number(conferenceId) } });
+      await fetchForecast(conferenceId);
+      setConfigMsg("Attendance-rate override cleared. The forecast now uses recorded attendance or the default assumption.");
+    } catch (err: unknown) {
+      setConfigError(getApiErrorMessage(err, "Failed to clear attendance-rate override."));
+    } finally {
+      setConfiguring(false);
+    }
+  }
+
   return (
     <div style={styles.page}>
       <h1 style={styles.heading}>Resource Forecast</h1>
       <p style={styles.subtitle}>
-        Attendance-based estimates for Conference #{CONFERENCE_ID}
+        Attendance-based estimates for the selected conference.
       </p>
+      <label htmlFor="forecast-conference">Conference</label>{" "}
+      <select id="forecast-conference" value={conferenceId} onChange={(e) => selectConference(e.target.value)} disabled={loadingConferences}>
+        <option value="">Select conference</option>{conferences.map((c) => <option key={c.id} value={c.id}>{c.name || c.title || `Conference #${c.id}`}</option>)}
+      </select>
 
       {/* ── Alert Banner ── */}
       {forecast?.alert && (
@@ -122,9 +216,9 @@ export default function ForecastPage() {
           </div>
 
           <h2 style={styles.subheading}>Recommended Quantities</h2>
-          <p style={styles.hint}>
-            Includes a 7% buffer on top of expected attendance.
-          </p>
+          <p style={styles.hint}>Includes a {forecast.buffer_percent ?? 7}% buffer on top of expected attendance.</p>
+          <p style={styles.hint}>Estimate source: {forecast.attendance_rate_source === "recorded_attendance" ? "recorded attendance history" : forecast.attendance_rate_source === "organizer_override" ? "organizer-configured rate" : "default 84% assumption (no history available)"}.</p>
+          {forecast.assumptions?.map((item) => <p key={item} style={styles.hint}>{item}</p>)}
           <div style={styles.statsGrid}>
             <StatCard
               label="Seats"
@@ -152,10 +246,9 @@ export default function ForecastPage() {
 
       {/* ── Override Config ── */}
       <section style={styles.card}>
-        <h2 style={styles.cardSubheading}>Override Attendance Rate</h2>
-        <p style={styles.cardHint}>
-          Set a custom attendance rate (%) for this conference.
-          Resets when the server restarts.
+        <h2 style={styles.subheading}>Override Attendance Rate</h2>
+        <p style={styles.hint}>
+          Set a custom attendance rate (%) for the selected conference. This setting is saved in the database.
         </p>
         <form onSubmit={handleConfigSubmit} style={styles.configForm}>
           <input
@@ -177,10 +270,14 @@ export default function ForecastPage() {
           </button>
           <button
             type="button"
-            onClick={fetchForecast}
+            disabled={loading || !conferenceId}
+            onClick={() => void fetchForecast(conferenceId)}
             style={styles.refreshBtn}
           >
             ↻ Refresh
+          </button>
+          <button type="button" disabled={configuring || !conferenceId} onClick={() => void clearOverride()} style={styles.refreshBtn}>
+            Clear override
           </button>
         </form>
         {configError && <p style={styles.errorMsg}>{configError}</p>}

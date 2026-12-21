@@ -21,7 +21,7 @@ function SignupPage({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState("participant");
+  const [role, setRole] = useState("volunteer");
 
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
@@ -65,7 +65,7 @@ function SignupPage({
       setName("");
       setEmail("");
       setPassword("");
-      setRole("participant");
+      setRole("volunteer");
 
       // Go to login after short delay
       setTimeout(() => {
@@ -199,8 +199,8 @@ function SignupPage({
           style={styles.input}
           disabled={loading}
         >
-          <option value="participant">
-            Participant
+          <option value="volunteer">
+            Volunteer
           </option>
 
           <option value="author">

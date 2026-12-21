@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from backend.auth import get_current_user, require_role
+from backend.auth import require_role
 from backend.database import get_db
 from backend.models import Conference, Payment, Registration, User
 from backend.routers.registrations_router import CATEGORY_FEES
@@ -70,7 +70,7 @@ def manage_payments(db: Session = Depends(get_db), current_user: User = Depends(
 
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
-def create_payment(payload: PaymentCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def create_payment(payload: PaymentCreate, db: Session = Depends(get_db), current_user: User = Depends(require_role("organizer", "author"))):
     registration = db.query(Registration).filter(Registration.id == payload.registration_id).first()
     if not registration:
         raise HTTPException(404, "Registration not found")
@@ -92,7 +92,7 @@ def create_payment(payload: PaymentCreate, db: Session = Depends(get_db), curren
 
 
 @router.post("/{payment_id}/gateway-callback")
-def gateway_callback(payment_id: int, result: GatewayResult, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def gateway_callback(payment_id: int, result: GatewayResult, db: Session = Depends(get_db), current_user: User = Depends(require_role("organizer", "author"))):
     payment = db.query(Payment).filter(Payment.id == payment_id).first()
     if not payment:
         raise HTTPException(404, "Payment not found")
@@ -134,14 +134,14 @@ def refund_payment(payment_id: int, db: Session = Depends(get_db), current_user:
 
 
 @router.get("/me")
-def get_my_payments(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def get_my_payments(db: Session = Depends(get_db), current_user: User = Depends(require_role("organizer", "author"))):
     # [origin/snehansha]: Serialized list of payments ordered by creation date
     return [serialize(p) for p in db.query(Payment).filter(Payment.user_id == current_user.id).order_by(Payment.created_at.desc()).all()]
 
 
 # Fix for M-24 - Author-facing registrations & payment tracking endpoint
 @router.get("/registrations/me")
-def get_my_registrations_and_payments(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def get_my_registrations_and_payments(db: Session = Depends(get_db), current_user: User = Depends(require_role("organizer", "author"))):
     registrations = db.query(Registration).filter(Registration.user_id == current_user.id).all()
     tracked_data = []
     for reg in registrations:
@@ -162,7 +162,7 @@ def get_my_registrations_and_payments(db: Session = Depends(get_db), current_use
 
 # [origin/snehansha]: Receipt generation endpoint for completed payments
 @router.get("/{payment_id}/receipt")
-def get_receipt(payment_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def get_receipt(payment_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_role("organizer", "author"))):
     payment = db.query(Payment).filter(Payment.id == payment_id).first()
     organizer_owns_conference = bool(payment and current_user.role == "organizer" and payment.registration.conference.organizer_id == current_user.id)
     if not payment or (payment.user_id != current_user.id and not organizer_owns_conference):

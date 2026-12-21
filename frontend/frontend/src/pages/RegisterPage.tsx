@@ -1,10 +1,10 @@
 import { useState } from "react";
-import api from "../api";
+import api, { getApiErrorMessage } from "../api";
 
-const ROLES = ["participant", "author", "reviewer", "speaker"];
+const ROLES = ["volunteer", "author", "reviewer", "speaker"];
 
 export default function RegisterPage() {
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: "participant" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "volunteer" });
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
@@ -22,8 +22,8 @@ export default function RegisterPage() {
       await api.post("/auth/register", form);
       setSuccess("Registered successfully! Redirecting to login...");
       setTimeout(() => (window.location.href = "/login"), 1500);
-    } catch (err: any) {
-      setError(err.response?.data?.detail || "Registration failed");
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, "Registration failed"));
     } finally {
       setLoading(false);
     }
@@ -100,7 +100,7 @@ export default function RegisterPage() {
   );
 }
 
-const styles = {
+const styles: Record<string, React.CSSProperties> = {
   container: {
     minHeight: "100vh",
     display: "flex",

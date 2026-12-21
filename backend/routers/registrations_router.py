@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from backend.auth import get_current_user
+from backend.auth import require_role
 from backend.database import get_db
 from backend.models import Conference, Registration, User
 
@@ -22,7 +22,7 @@ def serialize(registration: Registration):
 
 
 @router.get("/options")
-def registration_options(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def registration_options(db: Session = Depends(get_db), current_user: User = Depends(require_role("author", "reviewer", "speaker"))):
     categories = ["student", "participant", "author"]
     if current_user.role in {"speaker", "reviewer"}:
         categories.append(current_user.role)
@@ -30,7 +30,7 @@ def registration_options(db: Session = Depends(get_db), current_user: User = Dep
 
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
-def create_registration(payload: RegistrationCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def create_registration(payload: RegistrationCreate, db: Session = Depends(get_db), current_user: User = Depends(require_role("author", "reviewer", "speaker"))):
     conference = db.query(Conference).filter(Conference.id == payload.conference_id).first()
     if not conference:
         raise HTTPException(404, "The selected conference is no longer available. Please refresh and choose another conference.")
@@ -50,5 +50,5 @@ def create_registration(payload: RegistrationCreate, db: Session = Depends(get_d
 
 
 @router.get("/me")
-def get_my_registrations(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def get_my_registrations(db: Session = Depends(get_db), current_user: User = Depends(require_role("author", "reviewer", "speaker"))):
     return [serialize(row) for row in db.query(Registration).filter(Registration.user_id == current_user.id).order_by(Registration.created_at.desc()).all()]

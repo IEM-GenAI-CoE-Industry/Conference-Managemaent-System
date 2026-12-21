@@ -60,7 +60,7 @@ def reviewer_workload_summary(db: Session, conference_id: int):
 def get_dashboard_stats(
     conference_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("organizer")),
+    current_user: User = Depends(require_role("organizer", "volunteer")),
 ):
     if not db.query(Conference).filter(Conference.id == conference_id).first():
         raise HTTPException(404, "Conference not found")
@@ -71,6 +71,38 @@ def get_dashboard_stats(
         .scalar()
         or 0
     )
+
+    if current_user.role == "volunteer":
+        total_sessions = (
+            db.query(func.count(SessionModel.id))
+            .filter(SessionModel.conference_id == conference_id)
+            .scalar()
+            or 0
+        )
+        total_certificates = (
+            db.query(func.count(Certificate.id))
+            .filter(Certificate.conference_id == conference_id)
+            .scalar()
+            or 0
+        )
+        attendance_records = (
+            db.query(func.count(Attendance.id))
+            .join(SessionModel, Attendance.session_id == SessionModel.id)
+            .filter(
+                SessionModel.conference_id == conference_id,
+                Attendance.attended.is_(True),
+            )
+            .scalar()
+            or 0
+        )
+        return {
+            "conference_id": conference_id,
+            "total_conferences": db.query(func.count(Conference.id)).scalar() or 0,
+            "total_sessions": total_sessions,
+            "total_registrations": registrations,
+            "total_certificates": total_certificates,
+            "total_attendance_records": attendance_records,
+        }
 
     revenue = (
         db.query(func.coalesce(func.sum(Payment.amount), 0))

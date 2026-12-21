@@ -50,7 +50,7 @@ http://localhost:5173
 Use one of the seeded accounts below:
 
 - organizer@demo.com / demo123
-- participant@demo.com / demo123
+- volunteer@demo.com / demo123
 - author@demo.com / demo123
 - reviewer@demo.com / demo123
 - speaker@demo.com / demo123

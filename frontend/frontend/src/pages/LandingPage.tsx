@@ -41,7 +41,7 @@ export default function LandingPage() {
             <Link className="landing-create-account" to="/register">
               Create a new account <span aria-hidden="true">↗</span>
             </Link>
-            <span className="landing-access-note">For participants, authors, speakers &amp; organizers</span>
+            <span className="landing-access-note">For volunteers, authors, speakers &amp; organizers</span>
           </div>
 
           <div className="landing-highlights" aria-label="Platform highlights">

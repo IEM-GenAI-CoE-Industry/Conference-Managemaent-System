@@ -52,7 +52,7 @@ class AnnouncementOut(BaseModel):
 def create_announcement(
     payload: AnnouncementCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("organizer")),
+    current_user: User = Depends(require_role("organizer", "volunteer")),
 ):
     if not db.query(Conference).filter(Conference.id == payload.conference_id).first():
         raise HTTPException(404, "Conference not found")

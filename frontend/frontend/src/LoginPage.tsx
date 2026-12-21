@@ -79,11 +79,11 @@ function LoginPage({
     <div style={styles.page}>
       <div style={styles.card}>
         <h1 style={styles.title}>
-          Participant Login
+          Volunteer Login
         </h1>
 
         <p style={styles.subtitle}>
-          Login to register for the conference
+          Login to support conference operations
         </p>
 
         <label style={styles.label}>Email</label>
