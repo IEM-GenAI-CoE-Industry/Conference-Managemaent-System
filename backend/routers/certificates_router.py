@@ -61,14 +61,21 @@ def generate_certificate(
     if not db.query(Conference).filter(Conference.id == payload.conference_id).first():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conference not found")
 
-   # target_user_id = payload.user_id or current_user.id
-    # 2. Determine target user (Non-organizers can only generate for themselves)
-    if current_user.role == "organizer" and payload.user_id:
-        target_user_id = payload.user_id
-    else:
-        target_user_id = current_user.id
-        
-        
+    # Non-organizers may generate certificates only for themselves.
+    if (
+        current_user.role != "organizer"
+        and payload.user_id is not None
+        and payload.user_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only generate certificates for yourself",
+        )
+
+    target_user_id = (
+        payload.user_id if payload.user_id is not None else current_user.id
+    )
+
     if not db.query(User).filter(User.id == target_user_id).first():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 # Fix for C-06: Explicit attendance check with specific detail message instead of generic 403

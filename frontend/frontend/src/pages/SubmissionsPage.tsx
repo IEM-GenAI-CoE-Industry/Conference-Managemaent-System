@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from "react";
+import api from "../api";
 
-const API = 'http://127.0.0.1:8000';
+const API = (api.defaults.baseURL ?? "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 interface Submission {
   id: number;
@@ -20,6 +21,12 @@ interface Review {
   comments: string;
 }
 
+interface Conference {
+  id: number;
+  name?: string;
+  title?: string;
+}
+
 interface FormState {
   conference_id: number;
   title: string;
@@ -30,17 +37,22 @@ interface FormState {
 
 export function SubmissionsPage() {
   const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [conferences, setConferences] = useState<Conference[]>([]);
+
+  const [conferenceSearch, setConferenceSearch] = useState("");
+
   const [form, setForm] = useState<FormState>({
-    conference_id: 1,
-    title: '',
-    abstract: '',
-    keywords: '',
-    file_url: ''
+    conference_id: Number(localStorage.getItem("selected_conference_id") || 0),
+    title: "",
+    abstract: "",
+    keywords: "",
+    file_url: "",
   });
+
   const [cameraReadyUrls, setCameraReadyUrls] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState<boolean>(false);
   const [uploadingFile, setUploadingFile] = useState<boolean>(false);
-  const [message, setMessage] = useState<string>('');
+  const [message, setMessage] = useState<string>("");
 
   // Inline Editing States for Edit Functionality
   // const [editingSubmissionId, setEditingSubmissionId] = useState<number | null>(null);
@@ -61,21 +73,13 @@ export function SubmissionsPage() {
 
   const fetchMySubmissions = async () => {
     try {
-      const token = localStorage.getItem('token') || '';
-      if (!token) {
-        setMessage('Please sign in to view your submissions.');
+      if (!localStorage.getItem("token")) {
+        setMessage("Please sign in to view your submissions.");
         return;
       }
-      const res = await fetch(`${API}/submissions/me`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setSubmissions(Array.isArray(data) ? data : []);
-      } else {
-        const errData = await res.json();
-        setMessage(`Error: ${errData.detail || 'Not authenticated'}`);
-      }
+
+      const response = await api.get("/submissions/me");
+      setSubmissions(Array.isArray(response.data) ? response.data : []);
     } catch (err) {
       console.error(err);
     }
@@ -83,6 +87,41 @@ export function SubmissionsPage() {
 
   useEffect(() => {
     fetchMySubmissions();
+
+    api.get("/conferences/")
+      .then((response) => {
+        const items: Conference[] = Array.isArray(response.data)
+          ? response.data
+          : [];
+
+        setConferences(items);
+
+        const saved = localStorage.getItem("selected_conference_id");
+
+        const selected =
+          items.find((conference) => String(conference.id) === saved) ||
+          items[0];
+
+        if (selected) {
+          const name =
+            selected.name || selected.title || `Conference ${selected.id}`;
+
+          setForm((current) => ({
+            ...current,
+            conference_id: selected.id,
+          }));
+
+          setConferenceSearch(name);
+
+          localStorage.setItem(
+            "selected_conference_id",
+            String(selected.id)
+          );
+        }
+      })
+      .catch(() =>
+        setMessage("Unable to load conferences. Please refresh and try again.")
+      );
   }, []);
 
   // Fetch feedback/reviews for a specific submission (Fix for H-06)
@@ -144,28 +183,68 @@ export function SubmissionsPage() {
     }
   };
 
+  const handleConferenceChange = (value: string) => {
+    setConferenceSearch(value);
+
+    const selected = conferences.find((conference) => {
+      const name =
+        conference.name || conference.title || `Conference ${conference.id}`;
+
+      return name.toLowerCase() === value.trim().toLowerCase();
+    });
+
+    if (selected) {
+      setForm((current) => ({
+        ...current,
+        conference_id: selected.id,
+      }));
+
+      localStorage.setItem(
+        "selected_conference_id",
+        String(selected.id)
+      );
+    } else {
+      setForm((current) => ({
+        ...current,
+        conference_id: 0,
+      }));
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    setMessage('');
-    try {
-      const token = localStorage.getItem('token') || '';
-      const res = await fetch(`${API}/submissions/`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify(form)
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Submission failed');
 
-      setMessage('Paper submitted successfully!');
-      setForm({ conference_id: 1, title: '', abstract: '', keywords: '', file_url: '' });
+    if (
+      !form.conference_id ||
+      !conferences.some((conference) => conference.id === form.conference_id)
+    ) {
+      setMessage("Please select a valid conference from the suggestions.");
+      return;
+    }
+
+    setLoading(true);
+    setMessage("");
+
+    try {
+      await api.post("/submissions/", form);
+
+      setMessage("Paper submitted successfully!");
+
+      const selectedConferenceId = form.conference_id;
+
+      setForm({
+        conference_id: selectedConferenceId,
+        title: "",
+        abstract: "",
+        keywords: "",
+        file_url: "",
+      });
+
       fetchMySubmissions();
     } catch (err: any) {
-      setMessage(`Error: ${err.message}`);
+      setMessage(
+        `Error: ${err.response?.data?.detail || err.message}`
+      );
     } finally {
       setLoading(false);
     }
@@ -173,23 +252,20 @@ export function SubmissionsPage() {
 
   const handleCameraReady = async (submissionId: number) => {
     const cameraUrl = cameraReadyUrls[submissionId];
+
     if (!cameraUrl) return;
+
     try {
-      const token = localStorage.getItem('token') || '';
-      const res = await fetch(`${API}/submissions/${submissionId}/camera-ready`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ camera_ready_file_url: cameraUrl })
+      await api.post(`/submissions/${submissionId}/camera-ready`, {
+        camera_ready_file_url: cameraUrl,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Upload failed');
+
       setMessage(`Camera-ready submitted for paper #${submissionId}!`);
       fetchMySubmissions();
     } catch (err: any) {
-      setMessage(`Error: ${err.message}`);
+      setMessage(
+        `Error: ${err.response?.data?.detail || err.message}`
+      );
     }
   };
 
@@ -198,7 +274,7 @@ const handleViewDetail = async (id: number) => {
   setLoadingDetail(true);
   try {
     const token = localStorage.getItem("token"); // or your auth token retrieval method
-    const response = await fetch(`http://localhost:8000/submissions/${id}`, {
+    const response = await fetch(`${API}/submissions/${id}`, {
       headers: {
         Authorization: `Bearer ${token}`,
       },
@@ -218,28 +294,58 @@ const handleViewDetail = async (id: number) => {
 
   const getStatusBadgeStyle = (status: string): React.CSSProperties => {
     const base: React.CSSProperties = {
-      padding: '4px 10px',
-      borderRadius: '9999px',
-      fontSize: '0.8125rem',
+      padding: "4px 10px",
+      borderRadius: "9999px",
+      fontSize: "0.8125rem",
       fontWeight: 600,
-      display: 'inline-block',
-      textTransform: 'capitalize'
+      display: "inline-block",
+      textTransform: "capitalize",
     };
 
     switch (status) {
-      case 'accepted':
-      case 'final_accepted':
-        return { ...base, backgroundColor: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' };
-      case 'rejected':
-        return { ...base, backgroundColor: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA' };
-      case 'camera_ready_submitted':
-        return { ...base, backgroundColor: '#F3E8FF', color: '#6B21A8', border: '1px solid #DDD6FE' };
-      case 'under_review':
-        return { ...base, backgroundColor: '#FEF3C7', color: '#B45309', border: '1px solid #FDE68A' };
+      case "accepted":
+      case "final_accepted":
+        return {
+          ...base,
+          backgroundColor: "#ECFDF5",
+          color: "#047857",
+          border: "1px solid #A7F3D0",
+        };
+
+      case "rejected":
+        return {
+          ...base,
+          backgroundColor: "#FEF2F2",
+          color: "#B91C1C",
+          border: "1px solid #FECACA",
+        };
+
+      case "camera_ready_submitted":
+        return {
+          ...base,
+          backgroundColor: "#F3E8FF",
+          color: "#6B21A8",
+          border: "1px solid #DDD6FE",
+        };
+
+      case "under_review":
+        return {
+          ...base,
+          backgroundColor: "#FEF3C7",
+          color: "#B45309",
+          border: "1px solid #FDE68A",
+        };
+
       default:
-        return { ...base, backgroundColor: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' };
+        return {
+          ...base,
+          backgroundColor: "#EFF6FF",
+          color: "#1D4ED8",
+          border: "1px solid #BFDBFE",
+        };
     }
   };
+
 
   const getRecommendationBadge = (rec: string): React.CSSProperties => {
     const base: React.CSSProperties = {
@@ -259,97 +365,264 @@ const handleViewDetail = async (id: number) => {
     }
   };
 
-  const isError = message.startsWith('Error') || message.startsWith('Auth Error');
+  const isError =
+    message.startsWith("Error") ||
+    message.startsWith("Auth Error") ||
+    message.startsWith("Please");
 
   return (
-    <div style={{ backgroundColor: '#F8FAFC', minHeight: '100vh', padding: '32px 24px' }}>
-      <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
-        
+    <div
+      style={{
+        backgroundColor: "#F8FAFC",
+        minHeight: "100vh",
+        padding: "32px 24px",
+        fontFamily: "Inter, system-ui, sans-serif",
+      }}
+    >
+      <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
         {/* Header Section */}
-        <div style={{ marginBottom: '28px' }}>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: '#0F172A', margin: 0 }}>
+        <div style={{ marginBottom: "28px" }}>
+          <h1
+            style={{
+              fontSize: "1.75rem",
+              fontWeight: 700,
+              color: "#0F172A",
+              margin: 0,
+            }}
+          >
             Author Submissions
           </h1>
-          <p style={{ color: '#64748B', fontSize: '0.925rem', marginTop: '4px' }}>
-            Submit new research papers and monitor paper status or upload camera-ready versions.
+
+          <p
+            style={{
+              color: "#64748B",
+              fontSize: "0.925rem",
+              marginTop: "4px",
+            }}
+          >
+            Submit new research papers and monitor paper status or upload
+            camera-ready versions.
           </p>
         </div>
 
         {/* Message Banner */}
         {message && (
-          <div style={{
-            padding: '12px 16px',
-            backgroundColor: isError ? '#FEF2F2' : '#ECFDF5',
-            border: `1px solid ${isError ? '#FECACA' : '#A7F3D0'}`,
-            color: isError ? '#B91C1C' : '#047857',
-            borderRadius: '8px',
-            marginBottom: '24px',
-            fontWeight: 500
-          }}>
+          <div
+            role="status"
+            style={{
+              padding: "12px 16px",
+              backgroundColor: isError ? "#FEF2F2" : "#ECFDF5",
+              border: `1px solid ${isError ? "#FECACA" : "#A7F3D0"}`,
+              color: isError ? "#B91C1C" : "#047857",
+              borderRadius: "8px",
+              marginBottom: "24px",
+              fontWeight: 500,
+            }}
+          >
             {message}
           </div>
         )}
 
         {/* Form Card */}
-        <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #E2E8F0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', padding: '24px', marginBottom: '32px' }}>
-          <h3 style={{ margin: '0 0 16px 0', fontSize: '1.125rem', color: '#0F172A', fontWeight: 600 }}>
+        <div
+          style={{
+            backgroundColor: "#FFFFFF",
+            borderRadius: "12px",
+            border: "1px solid #E2E8F0",
+            boxShadow: "0 4px 6px -1px rgba(0,0,0,0.05)",
+            padding: "24px",
+            marginBottom: "32px",
+          }}
+        >
+          <h3
+            style={{
+              margin: "0 0 16px 0",
+              fontSize: "1.125rem",
+              color: "#0F172A",
+              fontWeight: 600,
+            }}
+          >
             Submit a New Paper
           </h3>
 
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '600px' }}>
+          <form
+            onSubmit={handleSubmit}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "16px",
+              maxWidth: "600px",
+            }}
+          >
+            {/* Searchable Conference Picker */}
             <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>Conference ID</label>
+              <label
+                htmlFor="submission-conference"
+                style={{
+                  display: "block",
+                  fontSize: "0.875rem",
+                  fontWeight: 600,
+                  color: "#334155",
+                  marginBottom: "6px",
+                }}
+              >
+                Conference
+              </label>
+
               <input
-                type="number"
-                value={form.conference_id}
-                onChange={(e) => setForm({ ...form, conference_id: Number(e.target.value) })}
+                id="submission-conference"
+                type="text"
+                list="submission-conferences"
+                value={conferenceSearch}
+                placeholder="Search conference by name"
                 required
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.875rem', outline: 'none' }}
+                onChange={(e) =>
+                  handleConferenceChange(e.target.value)
+                }
+                style={{
+                  width: "100%",
+                  padding: "8px 12px",
+                  borderRadius: "6px",
+                  border: "1px solid #CBD5E1",
+                  fontSize: "0.875rem",
+                  outline: "none",
+                }}
               />
+
+              <datalist id="submission-conferences">
+                {conferences.map((conference) => (
+                  <option
+                    key={conference.id}
+                    value={
+                      conference.name ||
+                      conference.title ||
+                      `Conference ${conference.id}`
+                    }
+                  />
+                ))}
+              </datalist>
             </div>
 
+            {/* Paper Title */}
             <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>Paper Title</label>
+              <label
+                style={{
+                  display: "block",
+                  fontSize: "0.875rem",
+                  fontWeight: 600,
+                  color: "#334155",
+                  marginBottom: "6px",
+                }}
+              >
+                Paper Title
+              </label>
+
               <input
                 type="text"
                 placeholder="Enter title..."
                 value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, title: e.target.value })
+                }
                 required
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.875rem', outline: 'none' }}
+                style={{
+                  width: "100%",
+                  padding: "8px 12px",
+                  borderRadius: "6px",
+                  border: "1px solid #CBD5E1",
+                  fontSize: "0.875rem",
+                  outline: "none",
+                }}
               />
             </div>
 
+            {/* Abstract */}
             <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>Abstract</label>
+              <label
+                style={{
+                  display: "block",
+                  fontSize: "0.875rem",
+                  fontWeight: 600,
+                  color: "#334155",
+                  marginBottom: "6px",
+                }}
+              >
+                Abstract
+              </label>
+
               <textarea
                 placeholder="Provide paper abstract..."
                 value={form.abstract}
-                onChange={(e) => setForm({ ...form, abstract: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, abstract: e.target.value })
+                }
                 required
                 rows={4}
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.875rem', outline: 'none', resize: 'vertical' }}
+                style={{
+                  width: "100%",
+                  padding: "8px 12px",
+                  borderRadius: "6px",
+                  border: "1px solid #CBD5E1",
+                  fontSize: "0.875rem",
+                  outline: "none",
+                  resize: "vertical",
+                }}
               />
             </div>
 
+            {/* Keywords */}
             <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>Keywords</label>
+              <label
+                style={{
+                  display: "block",
+                  fontSize: "0.875rem",
+                  fontWeight: 600,
+                  color: "#334155",
+                  marginBottom: "6px",
+                }}
+              >
+                Keywords
+              </label>
+
               <input
                 type="text"
                 placeholder="e.g. AI, Machine Learning, Deep Learning"
                 value={form.keywords}
-                onChange={(e) => setForm({ ...form, keywords: e.target.value })}
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.875rem', outline: 'none' }}
+                onChange={(e) =>
+                  setForm({ ...form, keywords: e.target.value })
+                }
+                style={{
+                  width: "100%",
+                  padding: "8px 12px",
+                  borderRadius: "6px",
+                  border: "1px solid #CBD5E1",
+                  fontSize: "0.875rem",
+                  outline: "none",
+                }}
               />
             </div>
 
+            {/* File URL */}
             <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>PDF / File URL</label>
+              <label
+                style={{
+                  display: "block",
+                  fontSize: "0.875rem",
+                  fontWeight: 600,
+                  color: "#334155",
+                  marginBottom: "6px",
+                }}
+              >
+                PDF / File URL
+              </label>
+
               <input
                 type="text"
                 placeholder="https://example.com/paper.pdf"
                 value={form.file_url}
-                onChange={(e) => setForm({ ...form, file_url: e.target.value })}
+                onChange={(e) =>
+                  setForm({ ...form, file_url: e.target.value })
+                }
                 required
                 style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.875rem', outline: 'none' }}
               />
@@ -360,8 +633,8 @@ const handleViewDetail = async (id: number) => {
   <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: '#334155' }}>
     Manuscript PDF File (Max 15 MB)
   </label>
-  <input 
-    type="file" 
+  <input
+    type="file"
     accept=".pdf"
     disabled={uploadingFile}
     onChange={(e) => {
@@ -395,45 +668,72 @@ const handleViewDetail = async (id: number) => {
               type="submit"
               disabled={loading}
               style={{
-                backgroundColor: '#4F46E5',
-                color: '#FFFFFF',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '10px 18px',
+                backgroundColor: "#4F46E5",
+                color: "#FFFFFF",
+                border: "none",
+                borderRadius: "6px",
+                padding: "10px 18px",
                 fontWeight: 600,
-                cursor: loading ? 'not-allowed' : 'pointer',
+                cursor: loading ? "not-allowed" : "pointer",
                 opacity: loading ? 0.7 : 1,
-                alignSelf: 'flex-start',
-                marginTop: '8px'
+                alignSelf: "flex-start",
+                marginTop: "8px",
               }}
             >
-              {loading ? 'Submitting...' : 'Submit Paper'}
+              {loading ? "Submitting..." : "Submit Paper"}
             </button>
           </form>
         </div>
 
         {/* Submissions List Card */}
-        <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #E2E8F0', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', padding: '24px' }}>
-          <h3 style={{ margin: '0 0 16px 0', fontSize: '1.125rem', color: '#0F172A', fontWeight: 600 }}>
+        <div
+          style={{
+            backgroundColor: "#FFFFFF",
+            borderRadius: "12px",
+            border: "1px solid #E2E8F0",
+            boxShadow: "0 4px 6px -1px rgba(0,0,0,0.05)",
+            padding: "24px",
+          }}
+        >
+          <h3
+            style={{
+              margin: "0 0 16px 0",
+              fontSize: "1.125rem",
+              color: "#0F172A",
+              fontWeight: 600,
+            }}
+          >
             My Submissions
           </h3>
 
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+          <table
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              textAlign: "left",
+            }}
+          >
             <thead>
-              <tr style={{ backgroundColor: '#F1F5F9', borderBottom: '1px solid #E2E8F0' }}>
-                <th style={{ padding: '12px 16px', fontSize: '0.8125rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>ID</th>
-                <th style={{ padding: '12px 16px', fontSize: '0.8125rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>Title</th>
-                <th style={{ padding: '12px 16px', fontSize: '0.8125rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>Status</th>
+              <tr
+                style={{
+                  backgroundColor: "#F1F5F9",
+                  borderBottom: "1px solid #E2E8F0",
+                }}
+              >
+                <th style={tableHeaderStyle}>ID</th>
+                <th style={tableHeaderStyle}>Title</th>
+                <th style={tableHeaderStyle}>Status</th>
                 <th style={{ padding: '12px 16px', fontSize: '0.8125rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>Actions</th>
-                <th style={{ padding: '12px 16px', fontSize: '0.8125rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>Camera-Ready Upload</th>
+                <th style={tableHeaderStyle}>Camera-Ready Upload</th>
               </tr>
             </thead>
+
             <tbody>
               {submissions.length > 0 ? (
                 submissions.map((sub) => (
                   <tr key={sub.id} style={{ borderBottom: '1px solid #E2E8F0' }}>
                     <td style={{ padding: '14px 16px', color: '#0F172A', fontWeight: 600 }}>#{sub.id}</td>
-                    
+
         {/* Fully Editable Submission Cell */}
         <td style={{ padding: '14px 16px', color: '#0F172A', fontWeight: 500 }}>
           {editingSubmissionId === sub.id ? (
@@ -487,8 +787,8 @@ const handleViewDetail = async (id: number) => {
                       const res = await fetch(`${API}/submissions/${sub.id}`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                        body: JSON.stringify({ 
-                          title: editTitleInput.trim(), 
+                        body: JSON.stringify({
+                          title: editTitleInput.trim(),
                           abstract: editAbstractInput.trim(),
                           keywords: editKeywordsInput.trim(),
                           file_url: editFileUrlInput.trim()
@@ -535,7 +835,9 @@ const handleViewDetail = async (id: number) => {
 
                     <td style={{ padding: '14px 16px' }}>
                       <span style={getStatusBadgeStyle(sub.status)}>
-                        {sub.status ? sub.status.replace(/_/g, ' ') : 'Submitted'}
+                        {sub.status
+                          ? sub.status.replace(/_/g, " ")
+                          : "Submitted"}
                       </span>
                     </td>
 
@@ -556,7 +858,7 @@ const handleViewDetail = async (id: number) => {
                             setEditAbstractInput(sub.abstract);
                             setEditKeywordsInput(sub.keywords || '');
                             setEditFileUrlInput(sub.file_url || '');
-                          
+
                           }}
                           style={{ backgroundColor: '#FEF3C7', color: '#B45309', border: '1px solid #FDE68A', borderRadius: '6px', padding: '6px 12px', fontWeight: 600, fontSize: '0.8125rem', cursor: 'pointer' }}
                         >
@@ -603,7 +905,7 @@ const handleViewDetail = async (id: number) => {
                         </button>
                       )}
                     </td>
-                    
+
                     {/* Camera-Ready Column */}
                     <td style={{ padding: '14px 16px' }}>
                       {sub.status === 'accepted' ? (
@@ -611,22 +913,44 @@ const handleViewDetail = async (id: number) => {
                           <input
                             type="text"
                             placeholder="Camera-Ready PDF URL"
-                            value={cameraReadyUrls[sub.id] || ''}
-                            onChange={(e) => setCameraReadyUrls({ ...cameraReadyUrls, [sub.id]: e.target.value })}
-                            style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.8125rem', outline: 'none' }}
+                            value={cameraReadyUrls[sub.id] || ""}
+                            onChange={(e) =>
+                              setCameraReadyUrls({
+                                ...cameraReadyUrls,
+                                [sub.id]: e.target.value,
+                              })
+                            }
+                            style={{
+                              padding: "6px 10px",
+                              borderRadius: "6px",
+                              border: "1px solid #CBD5E1",
+                              fontSize: "0.8125rem",
+                              outline: "none",
+                            }}
                           />
+
                           <button
+                            type="button"
                             onClick={() => handleCameraReady(sub.id)}
-                            style={{ backgroundColor: '#4F46E5', color: '#FFFFFF', border: '1px solid #4F46E5', borderRadius: '6px', padding: '6px 12px', fontWeight: 600, fontSize: '0.8125rem', cursor: 'pointer' }}
+                            style={{
+                              backgroundColor: "#4F46E5",
+                              color: "#FFFFFF",
+                              border: "none",
+                              borderRadius: "6px",
+                              padding: "6px 12px",
+                              fontWeight: 600,
+                              fontSize: "0.8125rem",
+                              cursor: "pointer",
+                            }}
                           >
                             Upload
                           </button>
                         </div>
                       ) : (
-                        <span style={{ 
-                          color: sub.status === 'final_accepted' || sub.status === 'camera_ready_submitted' ? '#16a34a' : '#64748B', 
-                          fontSize: '0.8125rem', 
-                          fontWeight: sub.status === 'final_accepted' || sub.status === 'camera_ready_submitted' ? 600 : 400 
+                        <span style={{
+                          color: sub.status === 'final_accepted' || sub.status === 'camera_ready_submitted' ? '#16a34a' : '#64748B',
+                          fontSize: '0.8125rem',
+                          fontWeight: sub.status === 'final_accepted' || sub.status === 'camera_ready_submitted' ? 600 : 400
                         }}>
                           {sub.status === 'final_accepted' || sub.status === 'camera_ready_submitted' ? 'Camera-ready received' : 'N/A (Requires Acceptance)'}
                         </span>
@@ -709,7 +1033,7 @@ const handleViewDetail = async (id: number) => {
                 <h2 style={{ margin: 0, fontSize: '1.25rem', color: '#1E293B' }}>
                   Submission #{selectedSubmissionDetail.id}: {selectedSubmissionDetail.title}
                 </h2>
-                <button 
+                <button
                   onClick={() => setSelectedSubmissionDetail(null)}
                   style={{ background: 'none', border: 'none', fontSize: '1.25rem', cursor: 'pointer', color: '#64748B' }}
                 >
@@ -719,9 +1043,9 @@ const handleViewDetail = async (id: number) => {
 
               <div style={{ marginBottom: '16px' }}>
                 <strong style={{ color: '#475569' }}>Status:</strong>{' '}
-                <span style={{ 
+                <span style={{
                   padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 600,
-                  backgroundColor: '#E2E8F0', color: '#334155' 
+                  backgroundColor: '#E2E8F0', color: '#334155'
                 }}>
                   {selectedSubmissionDetail.status.toUpperCase()}
                 </span>
@@ -738,8 +1062,8 @@ const handleViewDetail = async (id: number) => {
                 <strong style={{ color: '#475569' }}>Manuscript File:</strong>
                 <div style={{ marginTop: '4px' }}>
                   {selectedSubmissionDetail.file_url ? (
-                    <a 
-                      href={selectedSubmissionDetail.file_url.startsWith('http') ? selectedSubmissionDetail.file_url : `http://localhost:8000${selectedSubmissionDetail.file_url}`}
+                    <a
+                      href={selectedSubmissionDetail.file_url.startsWith('http') ? selectedSubmissionDetail.file_url : `${API}${selectedSubmissionDetail.file_url}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       style={{ color: '#2563EB', textDecoration: 'underline', fontSize: '0.875rem' }}
@@ -770,7 +1094,7 @@ const handleViewDetail = async (id: number) => {
               </div>
 
               <div style={{ textAlign: 'right', marginTop: '24px' }}>
-                <button 
+                <button
                   onClick={() => setSelectedSubmissionDetail(null)}
                   style={{ backgroundColor: '#475569', color: '#FFFFFF', border: 'none', padding: '8px 16px', borderRadius: '6px', cursor: 'pointer' }}
                 >
@@ -785,3 +1109,11 @@ const handleViewDetail = async (id: number) => {
     </div>
   );
 }
+
+const tableHeaderStyle: React.CSSProperties = {
+  padding: "12px 16px",
+  fontSize: "0.8125rem",
+  fontWeight: 700,
+  color: "#475569",
+  textTransform: "uppercase",
+};
