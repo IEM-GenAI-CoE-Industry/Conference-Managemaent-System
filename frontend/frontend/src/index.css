@@ -106,6 +106,14 @@ input::placeholder {
   color: #a8b3c7;
   opacity: 1;
 }
+
+.sponsors-page input::placeholder,
+.exhibitors-page input::placeholder,
+.exhibitors-page textarea::placeholder {
+  color: #64748b;
+  opacity: 1;
+}
+
 /* Accessible skip navigation */
 .skip-link {
   position: fixed;

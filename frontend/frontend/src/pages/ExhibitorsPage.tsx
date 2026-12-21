@@ -111,7 +111,7 @@ export default function ExhibitorsPage() {
   };
 
   return (
-    <div style={styles.page}>
+    <div className="exhibitors-page" style={styles.page}>
       <h1 style={styles.heading}>Exhibitor Management</h1>
 
       <section style={styles.card}>
@@ -233,17 +233,17 @@ const styles: Record<string, React.CSSProperties> = {
   page: { padding: "2rem", maxWidth: 900, margin: "0 auto" },
   heading: { fontSize: "1.6rem", fontWeight: 700, marginBottom: "1.5rem", color: "#f8fafc" },
   subheading: { fontSize: "1.1rem", fontWeight: 600, marginBottom: "1rem", color: "#333" },
-  card: { background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10, padding: "1.5rem", marginBottom: "1.5rem", boxShadow: "0 1px 4px rgba(0,0,0,0.06)" },
+  card: { background: "#fff", color: "#1e293b", border: "1px solid #e2e8f0", borderRadius: 10, padding: "1.5rem", marginBottom: "1.5rem", boxShadow: "0 1px 4px rgba(0,0,0,0.06)" },
   form: { display: "flex", flexDirection: "column", gap: "0.85rem" },
-  row: { display: "flex", flexDirection: "column", gap: "0.3rem" },
+  row: { display: "flex", flexDirection: "column", gap: "0.3rem", color: "#334155" },
   label: { fontSize: "0.85rem", fontWeight: 600, color: "#555" },
   required: { color: "#e53e3e" },
-  input: { padding: "0.5rem 0.75rem", border: "1px solid #cbd5e0", borderRadius: 6, fontSize: "0.95rem", outline: "none" },
-  textarea: { padding: "0.5rem 0.75rem", border: "1px solid #cbd5e0", borderRadius: 6, fontSize: "0.95rem", resize: "vertical" },
+  input: { padding: "0.5rem 0.75rem", border: "1px solid #64748b", borderRadius: 6, fontSize: "0.95rem", color: "#0f172a", colorScheme: "light", background: "#fff", outline: "none" },
+  textarea: { padding: "0.5rem 0.75rem", border: "1px solid #64748b", borderRadius: 6, fontSize: "0.95rem", color: "#0f172a", colorScheme: "light", background: "#fff", resize: "vertical" },
   btn: { alignSelf: "flex-start", padding: "0.55rem 1.4rem", background: "#0d9488", color: "#fff", border: "none", borderRadius: 7, fontWeight: 600, fontSize: "0.95rem", cursor: "pointer" },
   errorMsg: { color: "#c53030", fontSize: "0.875rem", margin: 0 },
   successMsg: { color: "#276749", fontSize: "0.875rem", margin: 0 },
-  muted: { color: "#888", fontStyle: "italic" },
+  muted: { color: "#475569", fontStyle: "italic" },
   table: { width: "100%", borderCollapse: "collapse" },
   th: { textAlign: "left", padding: "0.6rem 0.75rem", borderBottom: "2px solid #e2e8f0", fontSize: "0.85rem", fontWeight: 700, color: "#4a5568" },
   td: { padding: "0.6rem 0.75rem", fontSize: "0.9rem", color: "#2d3748", verticalAlign: "top" },
