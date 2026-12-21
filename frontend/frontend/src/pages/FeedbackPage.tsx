@@ -1,64 +1,196 @@
-import { useEffect, useState } from 'react';
-import api from '../api';
+import { useCallback, useEffect, useState } from 'react';
+import api, { getApiErrorMessage } from '../api';
 
+type Conference = { id: number; name: string };
+type Session = { id: number; conference_id: number; title: string };
+type Feedback = {
+  id: number;
+  session_id: number;
+  rating: number;
+  comments?: string | null;
+  created_at: string;
+};
+type FeedbackSummary = {
+  overall_avg_rating: number;
+  per_session: Array<{
+    session_id: number;
+    avg_rating: number;
+    total_responses: number;
+  }>;
+};
 
 export default function FeedbackPage() {
   const [sessionId, setSessionId] = useState('');
   const [conferenceId, setConferenceId] = useState(localStorage.getItem('selected_conference_id') || '');
-  const [sessions, setSessions] = useState([]);
+  const [conferences, setConferences] = useState<Conference[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
   const [rating, setRating] = useState(5);
   const [comments, setComments] = useState('');
-  const [feedbackList, setFeedbackList] = useState([]);
-  const [summary, setSummary] = useState(null);
+  const [feedbackList, setFeedbackList] = useState<Feedback[]>([]);
+  const [summary, setSummary] = useState<FeedbackSummary | null>(null);
   const [error, setError] = useState('');
+  const [sessionError, setSessionError] = useState('');
   const [summaryError, setSummaryError] = useState('');
   const [success, setSuccess] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [loadingConferences, setLoadingConferences] = useState(true);
+  const [loadingSessions, setLoadingSessions] = useState(true);
   const role = localStorage.getItem('role');
 
-  useEffect(() => { if (conferenceId) { loadFeedback(); loadSessions(); } }, [conferenceId]);
+  useEffect(() => {
+    let active = true;
 
-  async function loadSessions() {
-    try { const res = await api.get('/sessions/'); const rows = Array.isArray(res.data) ? res.data : (res.data?.sessions ?? []); setSessions(rows.filter(s => !conferenceId || String(s.conference_id) === String(conferenceId))); }
-    catch (err) { setError(err.response?.data?.detail || err.message || 'Unable to load sessions.'); }
-  }
-
-  async function loadFeedback() {
-    setLoading(true);
-    setError('');
-    setSummaryError('');
-    try {
-      const res = await api.get(`/feedback/?conference_id=${Number(conferenceId)}`);
-      setFeedbackList(Array.isArray(res.data) ? res.data : []);
-    } catch (err) {
-      setError(err.response?.data?.detail || err.message || 'Failed to load feedback');
-      setLoading(false);
-      return;
-    }
-
-    if (role === 'organizer') {
+    async function loadConferences() {
       try {
-        const sum = await api.get(`/feedback/summary?conference_id=${Number(conferenceId)}`);
-        setSummary(sum.data);
-      } catch (err) {
-        setSummary(null);
-        setSummaryError(err.response?.data?.detail || err.message || 'Organizer summary is unavailable.');
+        const response = await api.get('/conferences/');
+        if (!active) return;
+
+        const list: Conference[] = Array.isArray(response.data)
+          ? response.data
+          : [];
+        setConferences(list);
+
+        const savedId = localStorage.getItem('selected_conference_id');
+        const selected = list.find((item) => String(item.id) === savedId) || list[0];
+        const selectedId = selected ? String(selected.id) : '';
+        setConferenceId(selectedId);
+        if (selectedId) {
+          localStorage.setItem('selected_conference_id', selectedId);
+        } else {
+          localStorage.removeItem('selected_conference_id');
+          setLoading(false);
+          setLoadingSessions(false);
+        }
+      } catch (caughtError) {
+        if (active) {
+          setError(getApiErrorMessage(caughtError, 'Unable to load conferences.'));
+          setLoading(false);
+          setLoadingSessions(false);
+        }
+      } finally {
+        if (active) setLoadingConferences(false);
       }
     }
-    setLoading(false);
+
+    void loadConferences();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const loadSessions = useCallback(async (
+    selectedConferenceId: string,
+    isCurrent: () => boolean = () => true
+  ) => {
+    try {
+      const response = await api.get(
+        `/conferences/${selectedConferenceId}/agenda`
+      );
+      if (!isCurrent()) return;
+      const rows: Session[] = Array.isArray(response.data?.sessions)
+        ? response.data.sessions
+        : [];
+      setSessions(rows);
+    } catch (caughtError) {
+      if (!isCurrent()) return;
+      setSessions([]);
+      setSessionError(getApiErrorMessage(caughtError, 'Unable to load sessions.'));
+    } finally {
+      if (isCurrent()) setLoadingSessions(false);
+    }
+  }, []);
+
+  const loadFeedback = useCallback(async (
+    selectedConferenceId: string,
+    isCurrent: () => boolean = () => true
+  ) => {
+    try {
+      const response = await api.get('/feedback/', {
+        params: { conference_id: Number(selectedConferenceId) },
+      });
+      if (!isCurrent()) return;
+      setFeedbackList(Array.isArray(response.data) ? response.data : []);
+
+      if (role === 'organizer') {
+        try {
+          const summaryResponse = await api.get('/feedback/summary', {
+            params: { conference_id: Number(selectedConferenceId) },
+          });
+          if (!isCurrent()) return;
+          setSummary(summaryResponse.data);
+        } catch (caughtError) {
+          if (!isCurrent()) return;
+          setSummary(null);
+          setSummaryError(
+            getApiErrorMessage(caughtError, 'Organizer summary is unavailable.')
+          );
+        }
+      } else {
+        setSummary(null);
+      }
+    } catch (caughtError) {
+      if (!isCurrent()) return;
+      setFeedbackList([]);
+      setSummary(null);
+      setError(getApiErrorMessage(caughtError, 'Failed to load feedback.'));
+    } finally {
+      if (isCurrent()) setLoading(false);
+    }
+  }, [role]);
+
+  useEffect(() => {
+    if (!conferenceId) return;
+    let active = true;
+    void loadSessions(conferenceId, () => active);
+    void loadFeedback(conferenceId, () => active);
+    return () => {
+      active = false;
+    };
+  }, [conferenceId, loadFeedback, loadSessions]);
+
+  function selectConference(value: string) {
+    setConferenceId(value);
+    setLoading(true);
+    setLoadingSessions(true);
+    setSessionId('');
+    setSessions([]);
+    setFeedbackList([]);
+    setSummary(null);
+    setError('');
+    setSummaryError('');
+    setSessionError('');
+    setSuccess('');
+    if (value) {
+      localStorage.setItem('selected_conference_id', value);
+    } else {
+      localStorage.removeItem('selected_conference_id');
+    }
   }
 
-  async function handleSubmit(e) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(''); setSuccess('');
+    setSubmitting(true);
     try {
       await api.post('/feedback/', { session_id: Number(sessionId), rating, comments });
       setSuccess('Feedback submitted!');
       setComments('');
-      loadFeedback();
-    } catch (err) {
-      setError(err.response?.data?.detail || 'Failed to submit feedback');
+      await loadFeedback(conferenceId);
+    } catch (caughtError) {
+      setError(getApiErrorMessage(caughtError, 'Failed to submit feedback.'));
+    } finally {
+      setSubmitting(false);
     }
+  }
+
+  const sessionTitle = (id: number) =>
+    sessions.find((session) => session.id === id)?.title || `Session #${id}`;
+
+  function refreshFeedback() {
+    setLoading(true);
+    setError('');
+    void loadFeedback(conferenceId);
   }
 
   return (
@@ -68,22 +200,50 @@ export default function FeedbackPage() {
       <div style={styles.card}>
         <h2 style={styles.sectionTitle}>Submit Feedback</h2>
         {error && <div style={styles.error}>{error}</div>}
+        {sessionError && <div role="alert" style={styles.error}>{sessionError}</div>}
         {summaryError && <div style={styles.error}>{summaryError}</div>}
         {success && <div style={styles.success}>{success}</div>}
         <form onSubmit={handleSubmit}>
           <div style={styles.field}>
-            <label>Conference</label>
-            <select value={conferenceId} onChange={e => { setConferenceId(e.target.value); localStorage.setItem('selected_conference_id', e.target.value); }} required style={styles.input}>
-              <option value="">Choose a conference</option>
-              {Array.from(new Map(sessions.map(s => [String(s.conference_id), s])).values()).map(s => <option key={s.conference_id} value={s.conference_id}>Conference #{s.conference_id}</option>)}
+            <label htmlFor="feedback-conference">Conference</label>
+            <select
+              id="feedback-conference"
+              value={conferenceId}
+              onChange={(event) => selectConference(event.target.value)}
+              required
+              disabled={loadingConferences || conferences.length === 0}
+              style={styles.input}
+            >
+              <option value="">
+                {loadingConferences ? 'Loading conferences...' : 'Choose a conference'}
+              </option>
+              {conferences.map((conference) => (
+                <option key={conference.id} value={conference.id}>
+                  {conference.name}
+                </option>
+              ))}
             </select>
+            {!loadingConferences && conferences.length === 0 && (
+              <p role="status">No conferences are available.</p>
+            )}
           </div>
           <div style={styles.field}>
-            <label>Session</label>
-            <select value={sessionId} onChange={e => setSessionId(e.target.value)} required style={styles.input}>
+            <label htmlFor="feedback-session">Session</label>
+            <select
+              id="feedback-session"
+              value={sessionId}
+              onChange={e => setSessionId(e.target.value)}
+              required
+              disabled={loadingSessions || sessions.length === 0}
+              style={styles.input}
+            >
               <option value="">Choose an attended session</option>
               {sessions.map(s => <option key={s.id} value={s.id}>{s.title || `Session #${s.id}`}</option>)}
             </select>
+            {loadingSessions && <p role="status">Loading sessions...</p>}
+            {!loadingSessions && conferenceId && !sessionError && sessions.length === 0 && (
+              <p role="status">No sessions are available for this conference.</p>
+            )}
           </div>
           <div style={styles.field}>
             <label>Rating (1-5 stars)</label>
@@ -114,7 +274,9 @@ export default function FeedbackPage() {
             <label>Comments</label>
             <textarea value={comments} onChange={e => setComments(e.target.value)} rows={3} style={styles.input} />
           </div>
-          <button type="submit" style={styles.button}>Submit Feedback</button>
+          <button type="submit" disabled={loading || submitting || !conferenceId || !sessionId} style={styles.button}>
+            {submitting ? 'Submitting...' : 'Submit Feedback'}
+          </button>
         </form>
       </div>
 
@@ -123,11 +285,11 @@ export default function FeedbackPage() {
           <h2 style={styles.sectionTitle}>Feedback Summary (Organizer View)</h2>
           <p><strong>Overall Average:</strong> {summary.overall_avg_rating}/5</p>
           <table style={styles.table}>
-            <thead><tr><th>Session ID</th><th>Avg Rating</th><th>Responses</th></tr></thead>
+            <thead><tr><th>Session</th><th>Avg Rating</th><th>Responses</th></tr></thead>
             <tbody>
               {summary.per_session.map(s => (
                 <tr key={s.session_id}>
-                  <td>{s.session_id}</td>
+                  <td>{sessionTitle(s.session_id)}</td>
                   <td>{s.avg_rating}</td>
                   <td>{s.total_responses}</td>
                 </tr>
@@ -140,7 +302,7 @@ export default function FeedbackPage() {
       <div style={styles.card}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <h2 style={styles.sectionTitle}>All Feedback</h2>
-          <button type="button" onClick={loadFeedback} disabled={loading} style={styles.button}>
+          <button type="button" onClick={refreshFeedback} disabled={loading || !conferenceId} style={styles.button}>
             {loading ? 'Loading...' : 'Refresh'}
           </button>
         </div>
@@ -150,7 +312,7 @@ export default function FeedbackPage() {
             <tbody>
               {feedbackList.map(f => (
                 <tr key={f.id}>
-                  <td>{f.session_id}</td>
+                  <td>{sessionTitle(f.session_id)}</td>
                   <td>{'★'.repeat(f.rating)}</td>
                   <td>{f.comments || '-'}</td>
                   <td>{new Date(f.created_at).toLocaleDateString()}</td>

@@ -6,6 +6,39 @@ const api = axios.create({ baseURL: BASE_URL, timeout: 15000 });
 // Small in-memory GET cache to avoid duplicate list requests during navigation.
 const getCache = new Map<string, { expires: number; data: unknown }>();
 const GET_CACHE_TTL_MS = 15_000;
+
+export function getApiErrorMessage(error: unknown, fallback: string): string {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as
+      | { detail?: unknown; message?: unknown }
+      | undefined;
+    const detail = data?.detail;
+    if (typeof detail === "string" && detail.trim()) return detail;
+    if (Array.isArray(detail)) {
+      return detail
+        .map((item) => {
+          if (typeof item === "string") return item;
+          if (!item || typeof item !== "object" || !("msg" in item)) {
+            return JSON.stringify(item);
+          }
+          const message = item.msg;
+          if (typeof message !== "string") return JSON.stringify(item);
+          const location =
+            "loc" in item && Array.isArray(item.loc)
+              ? item.loc.join(".")
+              : "";
+          return location ? `${location}: ${message}` : message;
+        })
+        .join("; ");
+    }
+    if (typeof data?.message === "string" && data.message.trim()) {
+      return data.message;
+    }
+  }
+  if (error instanceof Error && error.message.trim()) return error.message;
+  return fallback;
+}
+
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = localStorage.getItem("token");
   if (token) config.headers.Authorization = `Bearer ${token}`;

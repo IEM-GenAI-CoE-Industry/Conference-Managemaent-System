@@ -1,5 +1,6 @@
 import { type CSSProperties, type FormEvent, useEffect, useState } from "react";
 import api from "../api";
+import { isEventManagerRole } from "../access";
 
 type Conference = {
   id: number;
@@ -28,7 +29,7 @@ const initialForm = {
 
 
 export default function ConferencesPage() {
-  const isOrganizer = localStorage.getItem("role") === "organizer";
+  const isOrganizer = isEventManagerRole(localStorage.getItem("role"));
   const [conferences, setConferences] = useState<Conference[]>([]);
   const [form, setForm] = useState(initialForm);
   const [loading, setLoading] = useState(false);
@@ -109,7 +110,9 @@ export default function ConferencesPage() {
       localStorage.setItem("selected_conference_id", String(conference.id));
       await api.post("/registrations/", {
         conference_id: conference.id,
-        category: localStorage.getItem("role") || "participant",
+        category: localStorage.getItem("role") === "volunteer"
+          ? "participant"
+          : localStorage.getItem("role") || "participant",
       });
       setSuccess("Registration successful for " + conference.name + ".");
     } catch (err: any) {

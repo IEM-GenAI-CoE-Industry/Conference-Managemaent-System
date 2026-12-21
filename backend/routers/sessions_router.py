@@ -78,7 +78,7 @@ def get_owned_conference(
     conference = db.query(models.Conference).filter(models.Conference.id == conference_id).first()
     if not conference:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conference not found")
-    if conference.organizer_id != current_user.id:
+    if conference.organizer_id != current_user.id and current_user.role != "volunteer":
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "You can only manage sessions for your own conferences",
@@ -166,7 +166,7 @@ def get_speaker(db: Session, speaker_id: int) -> models.User:
 @router.get("/speakers")
 def list_speakers(
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_role("organizer")),
+    current_user: models.User = Depends(require_role("organizer", "volunteer")),
 ):
     speakers = db.query(models.User).filter(models.User.role == "speaker").all()
     return [{"id": speaker.id, "name": speaker.name, "email": speaker.email} for speaker in speakers]
@@ -199,7 +199,7 @@ def my_schedule(
 def create_session(
     payload: SessionCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_role("organizer")),
+    current_user: models.User = Depends(require_role("organizer", "volunteer")),
 ):
     conference = get_owned_conference(db, payload.conference_id, current_user)
     validate_session_timing(conference, payload.start_time, payload.end_time)
@@ -256,7 +256,7 @@ def assign_speaker(
     session_id: int,
     payload: SpeakerAssign,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_role("organizer")),
+    current_user: models.User = Depends(require_role("organizer", "volunteer")),
 ):
     session = get_owned_session(db, session_id, current_user)
     get_speaker(db, payload.speaker_id)
@@ -285,7 +285,7 @@ def confirm_speaker(
     session_id: int,
     payload: SpeakerConfirmation,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_role("organizer")),
+    current_user: models.User = Depends(require_role("organizer", "volunteer")),
 ):
     session = get_owned_session(db, session_id, current_user)
     if payload.confirmed and session.speaker_id is None:
@@ -405,7 +405,7 @@ def update_room(
     session_id: int,
     payload: RoomUpdate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_role("organizer")),
+    current_user: models.User = Depends(require_role("organizer", "volunteer")),
 ):
     session = get_owned_session(db, session_id, current_user)
     if session.expected_attendees > payload.room_capacity:

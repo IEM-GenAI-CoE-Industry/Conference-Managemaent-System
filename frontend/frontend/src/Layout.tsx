@@ -1,14 +1,15 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 
-import { SearchBar, type SearchType } from "./components/SearchBar";
-import { type AppRole, navigationItems, routeRoles } from "./access";
+import { SearchBar } from "./components/SearchBar";
+import type { SearchType } from "./components/searchTypes";
+import { canSeeNavigationItem, navigationItems } from "./access";
 
 export default function Layout() {
   const navigate = useNavigate();
-  const role = localStorage.getItem("role") as AppRole | null;
+  const role = localStorage.getItem("role");
 
-  const navigation = navigationItems.filter(
-    ([, path]) => routeRoles[path]?.includes(role as AppRole)
+  const navigation = navigationItems.filter(([, path]) =>
+    canSeeNavigationItem(path, role)
   );
 
   const handleSearch = (query: string, type: SearchType) => {

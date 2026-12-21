@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import api from "../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import api, { getApiErrorMessage } from "../api";
 
 
 
@@ -32,8 +32,9 @@ function StatCard({ label, value, accent }: StatCardProps) {
 
 export default function ForecastPage() {
   const [forecast, setForecast] = useState<ForecastData | null>(null);
-  const [conferenceId, setConferenceId] = useState(localStorage.getItem("selected_conference_id") || "");
+  const [conferenceId, setConferenceId] = useState("");
   const [conferences, setConferences] = useState<Array<{id:number; name?:string; title?:string}>>([]);
+  const [loadingConferences, setLoadingConferences] = useState(true);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState("");
 
@@ -41,34 +42,96 @@ export default function ForecastPage() {
   const [configuring, setConfiguring] = useState(false);
   const [configMsg, setConfigMsg] = useState("");
   const [configError, setConfigError] = useState("");
+  const activeConferenceId = useRef("");
 
-  const fetchForecast = async () => {
+  const fetchForecast = useCallback(async (id = conferenceId) => {
+    activeConferenceId.current = id;
+    if (!id) {
+      setForecast(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setForecast(null);
     setFetchError("");
     try {
-      const id = conferenceId || localStorage.getItem("selected_conference_id") || "";
-      if (!id) { setFetchError("Select a conference on the Conferences page first."); setForecast(null); return; }
-      const res = await api.get(`/resources/forecast`, { params: { conference_id: Number(id) } });
-      setForecast(res.data);
-    } catch (err: any) {
-      setFetchError(err?.response?.data?.detail ?? "Failed to load forecast.");
+      const res = await api.get("/resources/forecast", {
+        params: { conference_id: Number(id) },
+      });
+      if (activeConferenceId.current === id && String(res.data.conference_id) === id) setForecast(res.data);
+    } catch (err: unknown) {
+      if (activeConferenceId.current === id) setFetchError(getApiErrorMessage(err, "Failed to load forecast."));
     } finally {
-      setLoading(false);
+      if (activeConferenceId.current === id) setLoading(false);
     }
-  };
+  }, [conferenceId]);
 
   useEffect(() => {
-    api.get("/conferences/").then((res) => {
-      const list = res.data ?? []; setConferences(list);
-      const saved = localStorage.getItem("selected_conference_id");
-      const id = list.some((c: any) => String(c.id) === saved) ? saved : (list[0] ? String(list[0].id) : "");
-      setConferenceId(id); if (id) localStorage.setItem("selected_conference_id", id);
-    }).catch(() => setFetchError("Unable to load conferences. Please refresh and try again."));
+    let active = true;
+
+    async function loadConferences() {
+      try {
+        const response = await api.get("/conferences/");
+        if (!active) return;
+
+        const list = Array.isArray(response.data) ? response.data : [];
+        setConferences(list);
+        const savedId = localStorage.getItem("selected_conference_id");
+        const selected = list.find((conference: { id: number }) =>
+          String(conference.id) === savedId
+        ) || list[0];
+        const id = selected ? String(selected.id) : "";
+
+        setConferenceId(id);
+        if (id) {
+          localStorage.setItem("selected_conference_id", id);
+        } else {
+          localStorage.removeItem("selected_conference_id");
+          setLoading(false);
+          setFetchError("No conferences are available for forecasting.");
+        }
+      } catch (err: unknown) {
+        if (active) {
+          setFetchError(getApiErrorMessage(err, "Unable to load conferences."));
+          setLoading(false);
+        }
+      } finally {
+        if (active) setLoadingConferences(false);
+      }
+    }
+
+    void loadConferences();
+    return () => {
+      active = false;
+    };
   }, []);
-  useEffect(() => { if (conferenceId) fetchForecast(); }, [conferenceId]);
+
+  useEffect(() => {
+    if (conferenceId) void fetchForecast(conferenceId);
+    else setLoading(false);
+  }, [conferenceId, fetchForecast]);
+
+  function selectConference(id: string) {
+    activeConferenceId.current = id;
+    setConferenceId(id);
+    setForecast(null);
+    setFetchError("");
+    if (id) {
+      localStorage.setItem("selected_conference_id", id);
+      setLoading(true);
+    } else {
+      localStorage.removeItem("selected_conference_id");
+      setLoading(false);
+      setFetchError("Select a conference to load its forecast.");
+    }
+  }
 
   const handleConfigSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!conferenceId) {
+      setConfigError("Select a conference before updating its forecast settings.");
+      return;
+    }
     const rate = parseFloat(rateInput);
     if (isNaN(rate) || rate < 0 || rate > 100) {
       setConfigError("Enter a value between 0 and 100.");
@@ -84,14 +147,30 @@ export default function ForecastPage() {
       );
       setConfigMsg(`Attendance rate set to ${rate}%. Refreshing forecast…`);
       setRateInput("");
-      await fetchForecast();
+      await fetchForecast(conferenceId);
       setConfigMsg(`Attendance rate updated to ${rate}%.`);
-    } catch (err: any) {
-      setConfigError(err?.response?.data?.detail ?? "Failed to update config.");
+    } catch (err: unknown) {
+      setConfigError(getApiErrorMessage(err, "Failed to update config."));
     } finally {
       setConfiguring(false);
     }
   };
+
+  async function clearOverride() {
+    if (!conferenceId) return;
+    setConfiguring(true);
+    setConfigMsg("");
+    setConfigError("");
+    try {
+      await api.delete("/resources/forecast/config", { params: { conference_id: Number(conferenceId) } });
+      await fetchForecast(conferenceId);
+      setConfigMsg("Attendance-rate override cleared. The forecast now uses recorded attendance or the default assumption.");
+    } catch (err: unknown) {
+      setConfigError(getApiErrorMessage(err, "Failed to clear attendance-rate override."));
+    } finally {
+      setConfiguring(false);
+    }
+  }
 
   return (
     <div style={styles.page}>
@@ -100,7 +179,7 @@ export default function ForecastPage() {
         Attendance-based estimates for the selected conference.
       </p>
       <label htmlFor="forecast-conference">Conference</label>{" "}
-      <select id="forecast-conference" value={conferenceId} onChange={(e) => { setConferenceId(e.target.value); localStorage.setItem("selected_conference_id", e.target.value); }}>
+      <select id="forecast-conference" value={conferenceId} onChange={(e) => selectConference(e.target.value)} disabled={loadingConferences}>
         <option value="">Select conference</option>{conferences.map((c) => <option key={c.id} value={c.id}>{c.name || c.title || `Conference #${c.id}`}</option>)}
       </select>
 
@@ -192,10 +271,13 @@ export default function ForecastPage() {
           <button
             type="button"
             disabled={loading || !conferenceId}
-            onClick={fetchForecast}
+            onClick={() => void fetchForecast(conferenceId)}
             style={styles.refreshBtn}
           >
             ↻ Refresh
+          </button>
+          <button type="button" disabled={configuring || !conferenceId} onClick={() => void clearOverride()} style={styles.refreshBtn}>
+            Clear override
           </button>
         </form>
         {configError && <p style={styles.errorMsg}>{configError}</p>}

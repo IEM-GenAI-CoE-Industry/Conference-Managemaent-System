@@ -85,7 +85,7 @@ def session_to_response(s):
     return {"id": s.id, "conference_id": s.conference_id, "title": s.title, "speaker_id": s.speaker_id, "speaker_confirmed": s.speaker_confirmed, "start_time": s.start_time, "end_time": s.end_time, "location": s.location, "room_capacity": s.room_capacity, "expected_attendees": s.expected_attendees}
 
 @router.post("/", response_model=ConferenceResponse, status_code=201)
-def create_conference(payload: ConferenceCreate, db: Session = Depends(get_db), current_user=Depends(require_role("organizer"))):
+def create_conference(payload: ConferenceCreate, db: Session = Depends(get_db), current_user=Depends(require_role("organizer", "volunteer"))):
     if payload.end_date < payload.start_date:
         raise HTTPException(400, "Conference end date cannot be before start date")
     conference = models.Conference(

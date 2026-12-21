@@ -1,14 +1,14 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import api from "../api";
+import api, { getApiErrorMessage } from "../api";
 import { roleHome, roleOptions, type AppRole } from "../access";
 
 const showDemoAccounts = import.meta.env.DEV;
 
 const demoAccounts: Record<AppRole, string> = {
   organizer: "organizer@demo.com",
-  participant: "participant@demo.com",
+  volunteer: "volunteer@demo.com",
   author: "author@demo.com",
   reviewer: "reviewer@demo.com",
   speaker: "speaker@demo.com",
@@ -82,14 +82,12 @@ export default function LoginPage() {
       localStorage.setItem("user_id", String(res.data.user_id));
 
       navigate(roleHome(res.data.role), { replace: true });
-    } catch (err: any) {
+    } catch (err: unknown) {
       localStorage.removeItem("token");
       localStorage.removeItem("role");
       localStorage.removeItem("user_id");
 
-      setError(
-        err.response?.data?.detail || "Invalid email or password"
-      );
+      setError(getApiErrorMessage(err, "Invalid email or password"));
     } finally {
       setLoading(false);
     }

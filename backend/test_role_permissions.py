@@ -6,13 +6,14 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.auth import hash_password
 from backend.database import Base, get_db
+import backend.main as main
 from backend.main import app
 from backend.models import User, Conference
 
 
 ROLES = [
     "organizer",
-    "participant",
+    "volunteer",
     "author",
     "reviewer",
     "speaker",
@@ -74,6 +75,7 @@ def test_context(tmp_path):
                     json={
                         "email": f"{role}@test.com",
                         "password": "password123",
+                        "role": role,
                     },
                 )
 
@@ -97,7 +99,7 @@ def test_context(tmp_path):
     "role, endpoint",
     [
         ("organizer", "/users/speakers"),
-        ("participant", "/registrations/me"),
+        ("volunteer", "/users/speakers"),
         ("author", "/submissions/me"),
         ("reviewer", "/reviews/mine"),
         ("speaker", "/sessions/my-schedule"),
@@ -116,7 +118,7 @@ def test_allowed_role_actions(test_context, role, endpoint):
 
 @pytest.mark.parametrize(
     "role",
-    ["participant", "author", "reviewer", "speaker"],
+    ["author", "reviewer", "speaker"],
 )
 def test_organizer_only_access(test_context, role):
     client, headers, _, _ = test_context
@@ -132,7 +134,7 @@ def test_organizer_only_access(test_context, role):
 
 @pytest.mark.parametrize(
     "role",
-    ["organizer", "participant", "author", "speaker"],
+    ["organizer", "volunteer", "author", "speaker"],
 )
 def test_reviewer_only_access(test_context, role):
     client, headers, _, _ = test_context
@@ -148,7 +150,7 @@ def test_reviewer_only_access(test_context, role):
 
 @pytest.mark.parametrize(
     "role",
-    ["participant", "author", "reviewer", "speaker"],
+    ["author", "reviewer", "speaker"],
 )
 def test_cannot_generate_another_users_certificate(
     test_context, role
@@ -176,9 +178,145 @@ def test_organizer_can_generate_certificate(test_context):
         headers=headers["organizer"],
         json={
             "conference_id": conference_id,
-            "user_id": user_ids["participant"],
+            "user_id": user_ids["volunteer"],
         },
     )
 
     assert response.status_code == 201, response.text
-    assert response.json()["user_id"] == user_ids["participant"]
+    assert response.json()["user_id"] == user_ids["volunteer"]
+
+
+def test_volunteer_can_use_dashboard_and_operational_modules(test_context):
+    client, headers, _, conference_id = test_context
+
+    dashboard = client.get(
+        f"/dashboard/stats?conference_id={conference_id}",
+        headers=headers["volunteer"],
+    )
+    speakers = client.get("/sessions/speakers", headers=headers["volunteer"])
+    attendance = client.get("/attendance/options", headers=headers["volunteer"])
+
+    assert dashboard.status_code == 200, dashboard.text
+    assert "total_revenue" not in dashboard.json()
+    assert "reviewer_workload_summary" not in dashboard.json()
+    assert speakers.status_code == 200, speakers.text
+    assert attendance.status_code == 200, attendance.text
+
+
+def test_volunteer_can_manage_sponsors(test_context):
+    client, headers, _, conference_id = test_context
+
+    response = client.post(
+        "/sponsors/",
+        headers=headers["volunteer"],
+        json={
+            "conference_id": conference_id,
+            "name": "Volunteer Managed Sponsor",
+            "tier": "gold",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+
+
+def test_volunteer_can_create_an_account(test_context):
+    client, _, _, _ = test_context
+
+    response = client.post(
+        "/auth/register",
+        json={
+            "name": "New Volunteer",
+            "email": "new.volunteer@test.com",
+            "password": "password123",
+            "role": "volunteer",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["role"] == "volunteer"
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/payments/manage",
+        "/payments/me",
+        "/submissions/",
+        "/reviewers/workload?conference_id=1",
+        "/reviews/mine",
+        "/feedback/?conference_id=1",
+        "/feedback/summary?conference_id=1",
+        "/registrations/me",
+    ],
+)
+def test_volunteer_is_denied_restricted_modules(test_context, endpoint):
+    client, headers, _, _ = test_context
+
+    response = client.get(endpoint, headers=headers["volunteer"])
+
+    assert response.status_code == 403, response.text
+    assert response.json().get("detail")
+
+
+def test_volunteer_can_issue_certificate_for_another_attendee(test_context):
+    client, headers, user_ids, conference_id = test_context
+
+    response = client.post(
+        "/certificates/generate",
+        headers=headers["volunteer"],
+        json={
+            "conference_id": conference_id,
+            "user_id": user_ids["author"],
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["user_id"] == user_ids["author"]
+
+
+def test_startup_migrates_participant_roles_and_demo_credentials(
+    tmp_path, monkeypatch
+):
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'role_migration.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    TestSession = sessionmaker(bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    with TestSession() as db:
+        db.add_all(
+            [
+                User(
+                    username="Demo Participant",
+                    email="participant@demo.com",
+                    password=hash_password("demo123"),
+                    role="participant",
+                ),
+                User(
+                    username="Legacy Participant",
+                    email="legacy@example.com",
+                    password=hash_password("password123"),
+                    role="participant",
+                ),
+            ]
+        )
+        db.commit()
+
+    monkeypatch.setattr(main, "SessionLocal", TestSession)
+    try:
+        main.migrate_participant_roles()
+
+        with TestSession() as db:
+            demo_user = db.query(User).filter_by(
+                email="volunteer@demo.com"
+            ).one()
+            legacy_user = db.query(User).filter_by(
+                email="legacy@example.com"
+            ).one()
+
+            assert demo_user.username == "Demo Volunteer"
+            assert demo_user.role == "volunteer"
+            assert legacy_user.role == "volunteer"
+    finally:
+        engine.dispose()

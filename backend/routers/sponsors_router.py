@@ -70,7 +70,7 @@ class ExhibitorResponse(BaseModel):
 def add_sponsor(
     payload: SponsorCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_role("organizer")),
+    current_user: models.User = Depends(require_role("organizer", "volunteer")),
 ):
     conference = db.query(models.Conference).filter(
         models.Conference.id == payload.conference_id
@@ -122,7 +122,7 @@ def list_sponsors(conference_id: int, db: Session = Depends(get_db)):
 def add_exhibitor(
     payload: ExhibitorCreate,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(require_role("organizer")),
+    current_user: models.User = Depends(require_role("organizer", "volunteer")),
 ):
     conference = db.query(models.Conference).filter(
         models.Conference.id == payload.conference_id

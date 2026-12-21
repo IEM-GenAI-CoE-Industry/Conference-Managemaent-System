@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import api from "../api";
+import { isEventManagerRole } from "../access";
 
 type Certificate = {
   id: number;
@@ -31,7 +32,7 @@ type VerifyResult = {
 };
 
 export default function CertificatesPage() {
-  const organizer = localStorage.getItem("role") === "organizer";
+  const organizer = isEventManagerRole(localStorage.getItem("role"));
 
   const [certs, setCerts] = useState<Certificate[]>([]);
   const [eligible, setEligible] = useState<Eligible[]>([]);
@@ -39,6 +40,8 @@ export default function CertificatesPage() {
 
   const [choice, setChoice] = useState("");
   const [attendeeSearch, setAttendeeSearch] = useState("");
+  const [attendeePickerOpen, setAttendeePickerOpen] = useState(false);
+  const [activeAttendeeIndex, setActiveAttendeeIndex] = useState(0);
 
   const [verifyUUID, setVerifyUUID] = useState("");
   const [verifyResult, setVerifyResult] =
@@ -47,14 +50,55 @@ export default function CertificatesPage() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const attendeeOptions = useMemo(
-    () =>
-      eligible.map((item) => ({
-        value: `${item.attendee_name} — ${item.conference_name}`,
-        key: `${item.conference_id}:${item.user_id}`,
-      })),
-    [eligible]
-  );
+  const filteredEligible = useMemo(() => {
+    const search = attendeeSearch.trim().toLowerCase();
+
+    return eligible.filter((item) =>
+      `${item.attendee_name} ${item.conference_name}`
+        .toLowerCase()
+        .includes(search)
+    );
+  }, [attendeeSearch, eligible]);
+
+  function chooseEligibleAttendee(item: Eligible) {
+    setAttendeeSearch(`${item.attendee_name} — ${item.conference_name}`);
+    setChoice(`${item.conference_id}:${item.user_id}`);
+    setAttendeePickerOpen(false);
+  }
+
+  function handleAttendeeKeyDown(
+    event: React.KeyboardEvent<HTMLInputElement>
+  ) {
+    if (event.key === "Escape") {
+      setAttendeePickerOpen(false);
+      return;
+    }
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setAttendeePickerOpen(true);
+
+      setActiveAttendeeIndex((current) => {
+        if (filteredEligible.length === 0) {
+          return 0;
+        }
+
+        return event.key === "ArrowDown"
+          ? Math.min(current + 1, filteredEligible.length - 1)
+          : Math.max(current - 1, 0);
+      });
+      return;
+    }
+
+    if (event.key === "Enter" && attendeePickerOpen) {
+      const selected = filteredEligible[activeAttendeeIndex];
+
+      if (selected) {
+        event.preventDefault();
+        chooseEligibleAttendee(selected);
+      }
+    }
+  }
 
   function getConferenceName(id: number) {
     return (
@@ -122,6 +166,8 @@ export default function CertificatesPage() {
 
   function handleAttendeeSearch(value: string) {
     setAttendeeSearch(value);
+    setAttendeePickerOpen(true);
+    setActiveAttendeeIndex(0);
 
     const selected = eligible.find(
       (item) =>
@@ -217,7 +263,7 @@ export default function CertificatesPage() {
   return (
     <main style={s.page}>
       <p style={s.eyebrow}>
-        {organizer ? "Organizer awards" : "My achievements"}
+        {organizer ? "Event awards" : "My achievements"}
       </p>
 
       <h1 style={s.title}>Certificates</h1>
@@ -246,30 +292,107 @@ export default function CertificatesPage() {
             </p>
           ) : (
             <>
-              <label style={s.label}>
-                Search eligible attendee
+              <div style={s.label}>
+                <label htmlFor="eligible-attendee-search">
+                  Search eligible attendee
+                </label>
+                <div style={s.attendeePicker}>
+                  <input
+                    id="eligible-attendee-search"
+                    type="text"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={attendeePickerOpen}
+                    aria-controls={
+                      filteredEligible.length
+                        ? "eligible-attendee-listbox"
+                        : undefined
+                    }
+                    aria-activedescendant={
+                      attendeePickerOpen && filteredEligible[activeAttendeeIndex]
+                        ? `eligible-attendee-option-${filteredEligible[activeAttendeeIndex].conference_id}-${filteredEligible[activeAttendeeIndex].user_id}`
+                        : undefined
+                    }
+                    value={attendeeSearch}
+                    onChange={(event) =>
+                      handleAttendeeSearch(event.target.value)
+                    }
+                    onFocus={() => setAttendeePickerOpen(true)}
+                    onBlur={() => setAttendeePickerOpen(false)}
+                    onKeyDown={handleAttendeeKeyDown}
+                    placeholder="Type attendee or conference name..."
+                    autoComplete="off"
+                    style={{ ...s.input, paddingRight: 44 }}
+                  />
 
-                <input
-                  type="text"
-                  list="eligible-attendee-options"
-                  value={attendeeSearch}
-                  onChange={(event) =>
-                    handleAttendeeSearch(event.target.value)
-                  }
-                  placeholder="Type attendee or conference name..."
-                  autoComplete="off"
-                  style={s.input}
-                />
+                  <button
+                    type="button"
+                    aria-label={
+                      attendeePickerOpen
+                        ? "Close eligible attendees"
+                        : "Show eligible attendees"
+                    }
+                    aria-haspopup="listbox"
+                    aria-expanded={attendeePickerOpen}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setAttendeePickerOpen((open) => !open);
+                      setActiveAttendeeIndex(0);
+                    }}
+                    style={s.attendeePickerToggle}
+                  >
+                    <span aria-hidden="true">
+                      {attendeePickerOpen ? "▴" : "▾"}
+                    </span>
+                  </button>
 
-                <datalist id="eligible-attendee-options">
-                  {attendeeOptions.map((option) => (
-                    <option
-                      key={option.key}
-                      value={option.value}
-                    />
-                  ))}
-                </datalist>
-              </label>
+                  {attendeePickerOpen && (
+                    <div style={s.attendeeSuggestions}>
+                      {filteredEligible.length ? (
+                        <div
+                          id="eligible-attendee-listbox"
+                          role="listbox"
+                          aria-label="Eligible attendees"
+                          style={s.attendeeList}
+                        >
+                          {filteredEligible.map((item, index) => {
+                            const key = `${item.conference_id}:${item.user_id}`;
+                            const active = index === activeAttendeeIndex;
+                            const selected = key === choice;
+
+                            return (
+                              <div
+                                id={`eligible-attendee-option-${item.conference_id}-${item.user_id}`}
+                                key={key}
+                                role="option"
+                                aria-selected={selected}
+                                onMouseDown={(event) => event.preventDefault()}
+                                onMouseEnter={() =>
+                                  setActiveAttendeeIndex(index)
+                                }
+                                onClick={() => chooseEligibleAttendee(item)}
+                                style={{
+                                  ...s.attendeeOption,
+                                  ...(active ? s.attendeeOptionActive : {}),
+                                }}
+                              >
+                                <strong>{item.attendee_name}</strong>
+                                <span style={s.attendeeConference}>
+                                  {item.conference_name}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p role="status" style={s.attendeeEmpty}>
+                          No matching eligible attendees.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
 
               <button
                 type="button"
@@ -439,6 +562,59 @@ const s: Record<string, React.CSSProperties> = {
     borderRadius: 8,
     background: "#111827",
     color: "white",
+  },
+  attendeePicker: {
+    position: "relative",
+  },
+  attendeePickerToggle: {
+    position: "absolute",
+    top: "50%",
+    right: 10,
+    transform: "translateY(-50%)",
+    padding: 6,
+    background: "transparent",
+    color: "#cbd5e1",
+    fontSize: 16,
+    lineHeight: 1,
+  },
+  attendeeSuggestions: {
+    position: "absolute",
+    top: "calc(100% + 6px)",
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    overflow: "hidden",
+    border: "1px solid #334155",
+    borderRadius: 10,
+    background: "#0b1220",
+    boxShadow: "0 16px 36px rgba(0, 0, 0, 0.4)",
+  },
+  attendeeList: {
+    maxHeight: 240,
+    overflowY: "auto",
+    padding: 5,
+  },
+  attendeeOption: {
+    display: "grid",
+    gap: 2,
+    padding: "10px 12px",
+    borderRadius: 7,
+    color: "#f8fafc",
+    cursor: "pointer",
+  },
+  attendeeOptionActive: {
+    background: "rgba(56, 189, 248, 0.16)",
+  },
+  attendeeConference: {
+    color: "#a5b4cf",
+    fontSize: 12,
+    fontWeight: 500,
+  },
+  attendeeEmpty: {
+    margin: 0,
+    padding: "12px 14px",
+    color: "#a5b4cf",
+    fontSize: 13,
   },
   form: {
     display: "flex",

@@ -5,7 +5,7 @@ A local-development prototype for managing conference workflows. It uses a FastA
 ## Features
 
 - Conference, session, and room management
-- JWT authentication and role-based access for organizers, participants, authors, reviewers, and speakers
+- JWT authentication and role-based access for organizers, volunteers, authors, reviewers, and speakers
 - Registration and demo payment flows, including receipts and refunds
 - Submission and peer-review workflows
 - Attendance, feedback, announcements, and search
@@ -35,10 +35,14 @@ Run these commands from the repository root in PowerShell:
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r backend\requirements.txt
-uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
+Copy-Item backend\.env.example backend\.env
+# Edit backend\.env before starting the server.
+python -m uvicorn backend.main:app --env-file backend\.env --reload --host 127.0.0.1 --port 8000
 ```
 
-On startup, the backend creates or updates the SQLite schema at `backend\conference.db` and ensures the demo accounts and sample conference data are available.
+The backend reads `DATABASE_URL`, `CMS_SECRET_KEY`, `CMS_ENABLE_DEMO_SEED`, and `LOG_LEVEL` from `backend\.env`. The example keeps demo seeding disabled. For a disposable local database only, set `CMS_ENABLE_DEMO_SEED=true` if you need the demo accounts below. Demo seeding can delete and recreate the configured database; do not enable it for a database containing data you need or for production. With seeding disabled, a fresh database has no organizer account, and public registration does not allow creating one; provision an organizer account through your trusted administrative process.
+
+On startup, the backend creates or updates the configured database schema. With the example `DATABASE_URL`, the SQLite database is `backend\conference.db`.
 
 - API: http://127.0.0.1:8000
 - Swagger UI: http://127.0.0.1:8000/docs
@@ -62,6 +66,8 @@ VITE_API_URL=http://127.0.0.1:8000
 
 Restart the Vite server after changing the environment file.
 
+Vite's development and preview servers support direct SPA routes. For production static hosting, configure the host to serve `index.html` for unknown application paths; this repository does not include a host-specific rewrite because no production host is configured.
+
 ## Demo accounts
 
 All demo accounts use the password `demo123`:
@@ -69,10 +75,13 @@ All demo accounts use the password `demo123`:
 | Role | Email |
 | --- | --- |
 | Organizer | `organizer@demo.com` |
-| Participant | `participant@demo.com` |
+| Volunteer | `volunteer@demo.com` |
+| Volunteer (second demo account) | `volunteer2@demo.com` |
 | Author | `author@demo.com` |
 | Reviewer | `reviewer@demo.com` |
 | Speaker | `speaker@demo.com` |
+
+Volunteers share the operational dashboard and conference-management modules, but cannot access payments, content management, reviews, feedback, or reviewer workload. Signing in as any role opens its dashboard first; Profile is the last sidebar item.
 
 ## Checks and production build
 

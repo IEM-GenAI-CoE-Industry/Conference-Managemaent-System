@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
-import api from "../api";
+import { useCallback, useEffect, useState } from "react";
+import api, { getApiErrorMessage } from "../api";
 
-const CONFERENCE_ID = 1;
+interface Conference {
+  id: number;
+  name: string;
+}
 
 interface Reviewer {
   id: number;
@@ -42,6 +45,8 @@ const STATUS_COLORS: Record<string, { bg: string; color: string }> = {
 };
 
 export default function ReviewerWorkloadPage() {
+  const [conferences, setConferences] = useState<Conference[]>([]);
+  const [conferenceId, setConferenceId] = useState("");
   const [workload, setWorkload] = useState<WorkloadItem[]>([]);
   const [reviewers, setReviewers] = useState<Reviewer[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
@@ -56,21 +61,29 @@ export default function ReviewerWorkloadPage() {
   const [reviewerSearch, setReviewerSearch] = useState("");
 
   const [loading, setLoading] = useState(true);
+  const [loadingConferences, setLoadingConferences] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  useEffect(() => {
-    void loadPageData();
-  }, []);
-
-  async function loadPageData() {
+  const loadPageData = useCallback(async (selectedConferenceId: string) => {
+    if (!selectedConferenceId) {
+      setLoading(false);
+      setWorkload([]);
+      setSubmissions([]);
+      return;
+    }
     setLoading(true);
     setError("");
+    setWorkload([]);
+    setSubmissions([]);
+    setSuggestion(null);
 
     try {
       const [workloadRes, reviewerRes, submissionRes] = await Promise.all([
-        api.get(`/reviewers/workload?conference_id=${CONFERENCE_ID}`),
+        api.get("/reviewers/workload", {
+          params: { conference_id: Number(selectedConferenceId) },
+        }),
         api.get("/users/reviewers"),
         api.get("/submissions/"),
       ]);
@@ -89,19 +102,77 @@ export default function ReviewerWorkloadPage() {
         Array.isArray(submissionRes.data) ? submissionRes.data : []
       ).filter(
         (submission: Submission) =>
-          submission.conference_id === CONFERENCE_ID
+          String(submission.conference_id) === selectedConferenceId
       );
 
       setSubmissions(conferenceSubmissions);
     } catch (err: any) {
       console.error(err);
       setError(
-        err.response?.data?.detail ||
+        getApiErrorMessage(
+          err,
           "Failed to load reviewer, submission or workload data."
+        )
       );
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadConferences() {
+      try {
+        const response = await api.get("/conferences/");
+        if (!active) return;
+
+        const list: Conference[] = Array.isArray(response.data)
+          ? response.data
+          : [];
+        setConferences(list);
+
+        const savedId = localStorage.getItem("selected_conference_id");
+        const selected = list.find(
+          (conference) => String(conference.id) === savedId
+        ) || list[0];
+
+        if (selected) {
+          const id = String(selected.id);
+          setConferenceId(id);
+          localStorage.setItem("selected_conference_id", id);
+          await loadPageData(id);
+        } else {
+          localStorage.removeItem("selected_conference_id");
+          setLoading(false);
+        }
+      } catch (err: any) {
+        if (active) {
+          setError(getApiErrorMessage(err, "Failed to load conferences."));
+          setLoading(false);
+        }
+      } finally {
+        if (active) setLoadingConferences(false);
+      }
+    }
+
+    void loadConferences();
+    return () => {
+      active = false;
+    };
+  }, [loadPageData]);
+
+  function handleConferenceChange(value: string) {
+    setConferenceId(value);
+    setSuccess("");
+    setError("");
+    setSubmissionId("");
+    setReviewerId("");
+    setSubmissionSearch("");
+    setReviewerSearch("");
+    setSuggestion(null);
+    if (value) localStorage.setItem("selected_conference_id", value);
+    void loadPageData(value);
   }
 
   function submissionLabel(submission: Submission): string {
@@ -133,21 +204,22 @@ export default function ReviewerWorkloadPage() {
   }
 
   async function getSuggestion() {
+    if (!conferenceId) {
+      setError("Choose a conference before requesting a reviewer suggestion.");
+      return;
+    }
     setError("");
     setSuccess("");
     setSuggestion(null);
 
     try {
-      const res = await api.get(
-        `/reviewers/workload/suggest?conference_id=${CONFERENCE_ID}`
-      );
+      const res = await api.get("/reviewers/workload/suggest", {
+        params: { conference_id: Number(conferenceId) },
+      });
 
       setSuggestion(res.data);
     } catch (err: any) {
-      setError(
-        err.response?.data?.detail ||
-          "Failed to get reviewer suggestion."
-      );
+      setError(getApiErrorMessage(err, "Failed to get reviewer suggestion."));
     }
   }
 
@@ -198,12 +270,9 @@ export default function ReviewerWorkloadPage() {
       setReviewerSearch("");
       setSuggestion(null);
 
-      await loadPageData();
+      await loadPageData(conferenceId);
     } catch (err: any) {
-      setError(
-        err.response?.data?.detail ||
-          "Reassignment failed. Please try again."
-      );
+      setError(getApiErrorMessage(err, "Reassignment failed. Please try again."));
     } finally {
       setSubmitting(false);
     }
@@ -212,6 +281,30 @@ export default function ReviewerWorkloadPage() {
   return (
     <div style={styles.page}>
       <h1 style={styles.title}>Reviewer Workload Balancer</h1>
+
+      <div style={styles.card}>
+        <label htmlFor="reviewer-workload-conference" style={styles.label}>
+          Conference
+        </label>
+        {loadingConferences ? (
+          <p role="status" style={styles.message}>Loading conferences...</p>
+        ) : conferences.length ? (
+          <select
+            id="reviewer-workload-conference"
+            value={conferenceId}
+            onChange={(event) => handleConferenceChange(event.target.value)}
+            style={styles.input}
+          >
+            {conferences.map((conference) => (
+              <option key={conference.id} value={conference.id}>
+                {conference.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <p style={styles.message}>No conferences are available.</p>
+        )}
+      </div>
 
       <div style={styles.card}>
         <div style={styles.header}>
@@ -223,7 +316,7 @@ export default function ReviewerWorkloadPage() {
             type="button"
             onClick={getSuggestion}
             style={styles.button}
-            disabled={loading}
+            disabled={loading || !conferenceId}
           >
             Suggest Next Reviewer
           </button>

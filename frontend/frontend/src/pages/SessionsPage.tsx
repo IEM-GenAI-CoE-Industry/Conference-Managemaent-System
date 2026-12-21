@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import api from "../api";
+import { isEventManagerRole } from "../access";
 
 type Conference = { id: number; name?: string; title?: string; start_date?: string; end_date?: string };
 type Speaker = { id: number; name?: string; username?: string; email?: string };
@@ -17,7 +18,7 @@ function errorText(error: unknown, fallback: string): string {
 }
 
 export default function SessionsPage() {
-  const isOrganizer = localStorage.getItem("role") === "organizer";
+  const isOrganizer = isEventManagerRole(localStorage.getItem("role"));
   const [conferenceId, setConferenceId] = useState("");
   const [conferenceSearch, setConferenceSearch] = useState("");
   const [agenda, setAgenda] = useState<AgendaResponse | null>(null);

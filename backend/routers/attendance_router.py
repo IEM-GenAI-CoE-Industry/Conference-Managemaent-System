@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from backend.auth import get_current_user, require_role
+from backend.auth import get_current_user, is_event_manager, require_role
 from backend.database import get_db
 from backend.models import Attendance, Conference, Registration, Session as SessionModel, User
 
@@ -22,12 +22,12 @@ class SelfCheckIn(BaseModel):
 @router.get("/options")
 def attendance_options(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     sessions = db.query(SessionModel).order_by(SessionModel.start_time).all()
-    if current_user.role != "organizer":
+    if not is_event_manager(current_user):
         registered_conferences = [row[0] for row in db.query(Registration.conference_id).filter(Registration.user_id == current_user.id).all()]
         sessions = [session for session in sessions if session.conference_id in registered_conferences]
-    data = {"sessions": [{"id": s.id, "title": s.title, "start_time": s.start_time, "location": s.location, "check_in_code": f"CMS-{s.id:04d}" if current_user.role == "organizer" else None} for s in sessions]}
-    if current_user.role == "organizer":
-        data["attendees"] = [{"id": u.id, "name": u.username, "email": u.email, "role": u.role} for u in db.query(User).filter(User.role.in_(["participant", "author", "speaker", "reviewer"])).order_by(User.username).all()]
+    data = {"sessions": [{"id": s.id, "title": s.title, "start_time": s.start_time, "location": s.location, "check_in_code": f"CMS-{s.id:04d}" if is_event_manager(current_user) else None} for s in sessions]}
+    if is_event_manager(current_user):
+        data["attendees"] = [{"id": u.id, "name": u.username, "email": u.email, "role": u.role} for u in db.query(User).filter(User.role.in_(["volunteer", "author", "speaker", "reviewer"])).order_by(User.username).all()]
     return data
 
 
@@ -57,7 +57,7 @@ def self_check_in(payload: SelfCheckIn, db: Session = Depends(get_db), current_u
 def mark_attendance(
     payload: AttendanceMark,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("organizer")),
+    current_user: User = Depends(require_role("organizer", "volunteer")),
 ):
     if payload.session_id <= 0 or payload.user_id <= 0:
         raise HTTPException(400, "Session ID and user ID must be positive integers")
@@ -110,6 +110,6 @@ def get_attendance(
         raise HTTPException(404, "Session not found")
 
     query = db.query(Attendance).filter(Attendance.session_id == session_id)
-    if current_user.role != "organizer":
+    if not is_event_manager(current_user):
         query = query.filter(Attendance.user_id == current_user.id)
     return query.all()

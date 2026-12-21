@@ -1,4 +1,4 @@
-export const appRoles = ["organizer", "participant", "author", "reviewer", "speaker"] as const;
+export const appRoles = ["organizer", "volunteer", "author", "reviewer", "speaker"] as const;
 
 export type AppRole = (typeof appRoles)[number];
 
@@ -6,45 +6,49 @@ type RoleOption = { value: AppRole; label: string };
 
 export const roleOptions: RoleOption[] = [
   { value: "organizer", label: "Organizer" },
-  { value: "participant", label: "Participant" },
+  { value: "volunteer", label: "Volunteer" },
   { value: "author", label: "Author" },
   { value: "reviewer", label: "Reviewer" },
   { value: "speaker", label: "Speaker" },
 ];
 
 const everyone: AppRole[] = [...appRoles];
-const eventAudience: AppRole[] = ["organizer", "participant", "author", "reviewer", "speaker"];
-const attendeeRoles: AppRole[] = ["participant", "author", "reviewer", "speaker"];
-const payingRoles: AppRole[] = ["organizer", "participant", "author"];
-const announcementRoles: AppRole[] = ["organizer", "participant", "author", "reviewer", "speaker"];
-const certificateRoles: AppRole[] = ["organizer", "participant", "author", "reviewer", "speaker"];
+const eventAudience: AppRole[] = ["organizer", "volunteer", "author", "reviewer", "speaker"];
+const attendeeRoles: AppRole[] = ["author", "reviewer", "speaker"];
+const payingRoles: AppRole[] = ["organizer", "author"];
+const announcementRoles: AppRole[] = ["organizer", "volunteer", "author", "reviewer", "speaker"];
+const certificateRoles: AppRole[] = [...appRoles];
 
 export const routeRoles: Record<string, AppRole[]> = {
   "/profile": everyone,
-  "/dashboard": ["organizer"],
+  "/dashboard": everyone,
   "/conferences": eventAudience,
   "/sessions": eventAudience,
   "/registrations": attendeeRoles,
   "/payments": payingRoles,
-  "/attendance": ["organizer", ...attendeeRoles],
+  "/attendance": ["organizer", "volunteer", ...attendeeRoles],
   "/submissions": ["author"],
   "/organizer/submissions": ["organizer"],
   "/reviews": ["organizer", "reviewer"],
-  "/sponsors": ["organizer"],
-  "/exhibitors": ["organizer"],
-  "/forecast": ["organizer"],
+  "/sponsors": ["organizer", "volunteer"],
+  "/exhibitors": ["organizer", "volunteer"],
+  "/forecast": ["organizer", "volunteer"],
   "/content-management": ["organizer"],
   "/announcements": announcementRoles,
   "/certificates": certificateRoles,
   "/search": everyone,
-  "/feedback": ["organizer", "participant"],
-  "/rooms": ["organizer"],
+  "/feedback": ["organizer"],
+  "/rooms": ["organizer", "volunteer"],
   "/reviewer-workload": ["organizer"],
-  "/bottlenecks": ["organizer"],
+  "/bottlenecks": ["organizer", "volunteer"],
+};
+
+const navigationRoleOverrides: Partial<Record<string, readonly AppRole[]>> = {
+  "/reviews": ["reviewer"],
+  "/feedback": [],
 };
 
 export const navigationItems = [
-  ["Profile", "/profile"],
   ["Dashboard", "/dashboard"],
   ["Conferences", "/conferences"],
   ["Sessions", "/sessions"],
@@ -52,7 +56,6 @@ export const navigationItems = [
   ["Payments", "/payments"],
   ["Attendance", "/attendance"],
   ["Submissions", "/submissions"],
-  ["Organizer Submissions", "/organizer/submissions"],
   ["Content Management", "/content-management"],
   ["Reviews", "/reviews"],
   ["Sponsors", "/sponsors"],
@@ -64,6 +67,7 @@ export const navigationItems = [
   ["Feedback", "/feedback"],
   ["Announcements", "/announcements"],
   ["Certificates", "/certificates"],
+  ["Profile", "/profile"],
 ] as const;
 
 export function isAppRole(role: string | null): role is AppRole {
@@ -72,11 +76,7 @@ export function isAppRole(role: string | null): role is AppRole {
 
 export function roleHome(role: string | null): string {
   if (!isAppRole(role)) return "/login";
-  if (role === "organizer") return "/dashboard";
-  if (role === "author") return "/submissions";
-  if (role === "reviewer") return "/reviews";
-  if (role === "speaker") return "/sessions";
-  return "/conferences";
+  return "/dashboard";
 }
 
 /** Deny unknown routes by default; use the same policy for route and nav visibility. */
@@ -84,4 +84,12 @@ export function getAllowedRoles(path: string): readonly AppRole[] { return route
 export function canAccessRoute(path: string, role: string | null): boolean {
   return isAppRole(role) && getAllowedRoles(path).includes(role);
 }
-export function canSeeNavigationItem(path: string, role: string | null): boolean { return canAccessRoute(path, role); }
+export function canSeeNavigationItem(path: string, role: string | null): boolean {
+  if (!isAppRole(role)) return false;
+  return (navigationRoleOverrides[path] ?? getAllowedRoles(path)).includes(role);
+}
+export function isEventManagerRole(
+  role: string | null
+): role is Extract<AppRole, "organizer" | "volunteer"> {
+  return role === "organizer" || role === "volunteer";
+}

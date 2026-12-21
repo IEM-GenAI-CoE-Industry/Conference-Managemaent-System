@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from backend.auth import get_current_user, require_role
+from backend.auth import get_current_user, is_event_manager, require_role
 from backend.database import get_db
 from backend.models import Attendance, Certificate, Conference, Session as SessionModel, Submission, User
 
@@ -39,7 +39,7 @@ class CertOut(BaseModel):
 @router.get("/options")
 def certificate_options(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     attended = db.query(Attendance).join(SessionModel, Attendance.session_id == SessionModel.id).filter(Attendance.attended.is_(True))
-    if current_user.role != "organizer":
+    if not is_event_manager(current_user):
         attended = attended.filter(Attendance.user_id == current_user.id)
     pairs = {(row.user_id, row.session.conference_id) for row in attended.all()}
     conferences = {c.id: c for c in db.query(Conference).all()}
@@ -61,9 +61,9 @@ def generate_certificate(
     if not db.query(Conference).filter(Conference.id == payload.conference_id).first():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conference not found")
 
-    # Non-organizers may generate certificates only for themselves.
+    # Attendees may generate only their own certificates; managers may issue for others.
     if (
-        current_user.role != "organizer"
+        not is_event_manager(current_user)
         and payload.user_id is not None
         and payload.user_id != current_user.id
     ):
@@ -101,7 +101,7 @@ def generate_certificate(
     )
 
 # Fix for C-06: Explicit attendance check with specific detail message instead of generic 403
-    if not has_attended and not has_accepted_paper and current_user.role != "organizer":
+    if not has_attended and not has_accepted_paper and not is_event_manager(current_user):
         raise HTTPException(
             #status_code=status.HTTP_400_BAD_REQUEST,
             #detail="User has not attended any session in this conference",
@@ -140,7 +140,7 @@ def generate_certificate(
 def get_conference_certificates(
     conference_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("organizer")),
+    current_user: User = Depends(require_role("organizer", "volunteer")),
 ):
     if not db.query(Conference).filter(Conference.id == conference_id).first():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conference not found")
@@ -189,7 +189,7 @@ class CertificateTemplateSchema(BaseModel):
 def get_certificate_template(
     conference_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("organizer")),
+    current_user: User = Depends(require_role("organizer", "volunteer")),
 ):
     conference = db.query(Conference).filter(
         Conference.id == conference_id
@@ -213,7 +213,7 @@ def save_certificate_template(
     conference_id: int,
     payload: CertificateTemplateSchema,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("organizer")),
+    current_user: User = Depends(require_role("organizer", "volunteer")),
 ):
     conference = db.query(Conference).filter(
         Conference.id == conference_id
@@ -248,7 +248,7 @@ def preview_certificate(
     conference_id: int,
     user_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("organizer")),
+    current_user=Depends(require_role("organizer", "volunteer")),
 ):
     conference = db.query(Conference).filter(
         Conference.id == conference_id
@@ -297,10 +297,7 @@ def download_certificate_pdf(
 
     # Participants can download only their own certificates.
     # Organizers can download certificates for any user.
-    if (
-        current_user.role != "organizer"
-        and cert.user_id != current_user.id
-    ):
+    if not is_event_manager(current_user) and cert.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not authorized")
 
     user = db.query(User).filter(User.id == cert.user_id).first()
@@ -400,7 +397,7 @@ def download_certificate_pdf(
 def bulk_generate_certificates(
     conference_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("organizer")),
+    current_user: User = Depends(require_role("organizer", "volunteer")),
 ):
     conference = db.query(Conference).filter(
         Conference.id == conference_id

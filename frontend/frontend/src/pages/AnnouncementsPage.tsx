@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import api from "../api";
+import { isEventManagerRole } from "../access";
 
 type Conference = { id: number; name?: string; title?: string };
 const getConferenceName = (c: Conference) => c.name || c.title || `Conference ${c.id}`;
@@ -14,7 +15,7 @@ type Announcement = { id: number; title: string; message: string; conference_id:
 
 
 export default function AnnouncementsPage() {
-  const isOrganizer = localStorage.getItem("role") === "organizer";
+  const isOrganizer = isEventManagerRole(localStorage.getItem("role"));
   const [loadedId, setLoadedId] = useState("");
   const [listError, setListError] = useState("");
   const [conferences, setConferences] = useState<Conference[]>([]);

@@ -135,7 +135,7 @@ def build_alerts(conference_id: int, db: Session):
 def get_bottlenecks(
     conference_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("organizer")),
+    current_user=Depends(require_role("organizer", "volunteer")),
 ):
     return build_alerts(conference_id, db)
 
@@ -144,7 +144,7 @@ def get_bottlenecks(
 def bottleneck_summary(
     conference_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("organizer")),
+    current_user=Depends(require_role("organizer", "volunteer")),
 ):
     alerts = build_alerts(conference_id, db)
     summary = {"critical": 0, "warning": 0, "info": 0}

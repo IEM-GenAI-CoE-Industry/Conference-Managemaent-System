@@ -1,6 +1,7 @@
 
 import { useEffect, useState } from "react";
 import api from "../api";
+import { isEventManagerRole } from "../access";
 
 type Session = {
   id: number;
@@ -25,7 +26,7 @@ type AttendanceRecord = {
 };
 
 export default function AttendancePage() {
-  const organizer = localStorage.getItem("role") === "organizer";
+  const organizer = isEventManagerRole(localStorage.getItem("role"));
 
   const [sessions, setSessions] = useState<Session[]>([]);
   const [attendees, setAttendees] = useState<Attendee[]>([]);

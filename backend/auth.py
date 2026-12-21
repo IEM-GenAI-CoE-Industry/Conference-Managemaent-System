@@ -46,7 +46,7 @@ class RegisterRequest(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
-    role: Literal["participant", "author", "reviewer", "speaker"] = "participant"
+    role: Literal["volunteer", "author", "reviewer", "speaker"] = "volunteer"
 
     @field_validator("name")
     @classmethod
@@ -60,7 +60,7 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
-    role: Literal["organizer", "participant", "author", "reviewer", "speaker"] | None = None
+    role: Literal["organizer", "volunteer", "author", "reviewer", "speaker"] | None = None
 
 
 class ProfileUpdateRequest(BaseModel):
@@ -71,7 +71,7 @@ class ProfileUpdateRequest(BaseModel):
 
 @router.post("/register", status_code=201)
 def register(data: RegisterRequest, db: Session = Depends(get_db)):
-    allowed_roles = {"participant", "author", "reviewer", "speaker"}
+    allowed_roles = {"volunteer", "author", "reviewer", "speaker"}
     if data.role not in allowed_roles:
         raise HTTPException(400, "Invalid role")
     if db.query(User).filter((User.email == data.email) | (User.username == data.name)).first():
@@ -126,6 +126,10 @@ def require_role(*allowed_roles: str) -> Callable:
     return role_checker
 
 
+def is_event_manager(user: User) -> bool:
+    return user.role in {"organizer", "volunteer"}
+
+
 @router.get("/profile")
 def get_profile(current_user: User = Depends(get_current_user)):
     return {
@@ -173,6 +177,6 @@ def list_reviewers(db: Session = Depends(get_db), current_user: User = Depends(r
 
 
 @user_directory_router.get("/users/speakers")
-def list_speakers(db: Session = Depends(get_db), current_user: User = Depends(require_role("organizer"))):
+def list_speakers(db: Session = Depends(get_db), current_user: User = Depends(require_role("organizer", "volunteer"))):
     speakers = db.query(User).filter(User.role == "speaker").order_by(User.id).all()
     return [{"id": user.id, "name": user.name, "email": user.email, "role": user.role, "is_active": user.is_active} for user in speakers]

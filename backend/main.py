@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from backend.database import Base, SessionLocal, engine, upgrade_sqlite_schema
+from backend.models import User
 from backend.auth import router as auth_router, user_directory_router
 from backend.auth import hash_password, verify_password
 from backend.routers import (
@@ -32,6 +33,35 @@ from backend.routers import (
     submissions_router,
 )
 
+def migrate_participant_roles() -> None:
+    demo_account_renames = (
+        ("participant@demo.com", "volunteer@demo.com", "Demo Volunteer"),
+        ("participant2@demo.com", "volunteer2@demo.com", "Demo Volunteer 2"),
+    )
+
+    with SessionLocal() as db:
+        for old_email, new_email, new_name in demo_account_renames:
+            legacy_user = db.query(User).filter(User.email == old_email).first()
+            if not legacy_user:
+                continue
+
+            new_email_user = db.query(User).filter(User.email == new_email).first()
+            if new_email_user is None or new_email_user.id == legacy_user.id:
+                legacy_user.email = new_email
+                name_conflict = (
+                    db.query(User.id)
+                    .filter(User.username == new_name, User.id != legacy_user.id)
+                    .first()
+                )
+                if name_conflict is None:
+                    legacy_user.username = new_name
+
+        db.query(User).filter(User.role == "participant").update(
+            {User.role: "volunteer"},
+            synchronize_session=False,
+        )
+        db.commit()
+
 
 def ensure_demo_seed() -> None:
     if os.getenv("CMS_ENABLE_DEMO_SEED", "false").lower() not in {
@@ -43,7 +73,8 @@ def ensure_demo_seed() -> None:
         with SessionLocal() as db:
             needed_demo_emails = {
                 "organizer@demo.com",
-                "participant@demo.com",
+                "volunteer@demo.com",
+                "volunteer2@demo.com",
                 "author@demo.com",
                 "reviewer@demo.com",
                 "speaker@demo.com",
@@ -72,7 +103,8 @@ def ensure_demo_seed() -> None:
             # Reconcile them on startup so local demo accounts remain usable.
             demo_accounts = {
                 "organizer@demo.com": ("Demo Organizer", "organizer"),
-                "participant@demo.com": ("Demo Participant", "participant"),
+                "volunteer@demo.com": ("Demo Volunteer", "volunteer"),
+                "volunteer2@demo.com": ("Demo Volunteer 2", "volunteer"),
                 "author@demo.com": ("Demo Author", "author"),
                 "reviewer@demo.com": ("Demo Reviewer", "reviewer"),
                 "speaker@demo.com": ("Demo Speaker", "speaker"),
@@ -95,6 +127,14 @@ def ensure_demo_seed() -> None:
                     user.is_active = True
                     changed = True
 
+                if user and user.username != name:
+                    user.username = name
+                    changed = True
+
+                if user and user.role != role:
+                    user.role = role
+                    changed = True
+
             if changed:
                 db.commit()
 
@@ -106,6 +146,7 @@ def ensure_demo_seed() -> None:
 
 Base.metadata.create_all(bind=engine)
 upgrade_sqlite_schema()
+migrate_participant_roles()
 ensure_demo_seed()
 
 

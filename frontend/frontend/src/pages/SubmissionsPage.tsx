@@ -69,7 +69,7 @@ export function SubmissionsPage() {
   const [loadingReviews, setLoadingReviews] = useState<boolean>(false);
   // State for viewing submission details
   const [selectedSubmissionDetail, setSelectedSubmissionDetail] = useState<any>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [, setLoadingDetail] = useState(false);
 
   const fetchMySubmissions = async () => {
     try {

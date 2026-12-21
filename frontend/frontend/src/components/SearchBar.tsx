@@ -1,11 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-
-export type SearchType = 'Conference' | 'Session' | 'Speaker';
-export function normalizeSearchType(value: string | null): SearchType {
-  return value?.toLowerCase() === 'session' ? 'Session' : value?.toLowerCase() === 'speaker' ? 'Speaker' : 'Conference';
-}
+import { normalizeSearchType, type SearchType } from './searchTypes';
 interface SearchBarProps { onSearch?: (query: string, type: SearchType) => void; }
 export function SearchBar({ onSearch }: SearchBarProps) {
   const navigate = useNavigate();

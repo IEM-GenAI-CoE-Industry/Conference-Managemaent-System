@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { SearchBar, normalizeSearchType } from '../components/SearchBar';
-import type { SearchType } from '../components/SearchBar';
+import { SearchBar } from '../components/SearchBar';
+import { normalizeSearchType, type SearchType } from '../components/searchTypes';
 import api from '../api';
 
 interface SearchResult { id: number | string; type: string; title: string; subtitle?: string; description?: string; }

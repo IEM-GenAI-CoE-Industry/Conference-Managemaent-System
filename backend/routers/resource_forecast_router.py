@@ -27,7 +27,7 @@ def _get_attendance_rate(db: Session, conference_id: int) -> tuple[float, str]:
     return DEFAULT_ATTENDANCE_RATE, "default_assumption_no_history"
 
 @router.get("/forecast")
-def get_resource_forecast(conference_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(require_role("organizer"))):
+def get_resource_forecast(conference_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(require_role("organizer", "volunteer"))):
     conference = db.query(models.Conference).filter(models.Conference.id == conference_id).first()
     if not conference: raise HTTPException(status_code=404, detail="Conference not found. Choose a conference from the conference list.")
     registered_count = db.query(models.Registration).filter(models.Registration.conference_id == conference_id).count()
@@ -45,7 +45,7 @@ def get_resource_forecast(conference_id: int, db: Session = Depends(get_db), cur
             "assumptions": ["Expected attendance = registrations × attendance rate.", "Resource quantities include a 7% planning buffer.", "When no attendance history or override exists, the default 84% rate is an explicit assumption."]}
 
 @router.post("/forecast/config")
-def configure_forecast(conference_id: int, payload: ForecastConfig, db: Session = Depends(get_db), current_user: models.User = Depends(require_role("organizer"))):
+def configure_forecast(conference_id: int, payload: ForecastConfig, db: Session = Depends(get_db), current_user: models.User = Depends(require_role("organizer", "volunteer"))):
     if not db.query(models.Conference).filter(models.Conference.id == conference_id).first():
         raise HTTPException(status_code=404, detail="Conference not found.")
     if not validate_attendance_rate(payload.attendance_rate_percent):
@@ -57,3 +57,14 @@ def configure_forecast(conference_id: int, payload: ForecastConfig, db: Session 
     else: setting.attendance_rate_percent = payload.attendance_rate_percent
     db.commit()
     return {"conference_id": conference_id, "attendance_rate_percent": payload.attendance_rate_percent, "message": "Attendance-rate override saved."}
+
+
+@router.delete("/forecast/config")
+def clear_forecast_config(conference_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(require_role("organizer", "volunteer"))):
+    if not db.query(models.Conference).filter(models.Conference.id == conference_id).first():
+        raise HTTPException(status_code=404, detail="Conference not found.")
+    setting = db.query(models.ResourceForecastSetting).filter_by(conference_id=conference_id).first()
+    if setting is not None:
+        db.delete(setting)
+        db.commit()
+    return {"conference_id": conference_id, "message": "Attendance-rate override cleared."}
