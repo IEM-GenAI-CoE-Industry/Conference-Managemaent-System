@@ -17,10 +17,9 @@ def seed():
             User(username="Demo Author", email="author@demo.com", password=hash_password("demo123"), role="author"),
             User(username="Demo Reviewer", email="reviewer@demo.com", password=hash_password("demo123"), role="reviewer"),
             User(username="Demo Speaker", email="speaker@demo.com", password=hash_password("demo123"), role="speaker"),
-            User(username="Demo Volunteer 2", email="volunteer2@demo.com", password=hash_password("demo123"), role="volunteer"),
         ]
         db.add_all(users); db.flush()
-        organizer, volunteer, author, reviewer, speaker, volunteer2 = users
+        organizer, volunteer, author, reviewer, speaker = users
 
         conference = Conference(title="IEM Tech Conference 2026", description="AI, software engineering and emerging technology conference", location="IEM Campus, Kolkata", start_date="2026-10-15", end_date="2026-10-16", organizer_id=organizer.id)
         db.add(conference); db.flush()
@@ -33,19 +32,15 @@ def seed():
         regs = [
             Registration(user_id=volunteer.id, conference_id=conference.id, category="student"),
             Registration(user_id=author.id, conference_id=conference.id, category="author"),
-            Registration(user_id=volunteer2.id, conference_id=conference.id, category="student"),
         ]
         db.add_all(regs); db.flush()
         db.add_all([
             Payment(registration_id=regs[0].id, user_id=volunteer.id, amount=1000, status="paid", confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None)),
             Payment(registration_id=regs[1].id, user_id=author.id, amount=1500, status="pending", created_at=datetime.now(timezone.utc).replace(tzinfo=None)-timedelta(hours=72)),
-            Payment(registration_id=regs[2].id, user_id=volunteer2.id, amount=1000, status="paid", confirmed_at=datetime.now(timezone.utc).replace(tzinfo=None)),
         ])
         db.add_all([
             Attendance(user_id=volunteer.id, session_id=s1.id, attended=True),
-            Attendance(user_id=volunteer2.id, session_id=s1.id, attended=True),
             Feedback(user_id=volunteer.id, session_id=s1.id, conference_id=conference.id, rating=5, comments="Excellent keynote"),
-            Feedback(user_id=volunteer2.id, session_id=s1.id, conference_id=conference.id, rating=4, comments="Very informative"),
             Sponsor(conference_id=conference.id, name="TechNova", tier="gold", contact_email="contact@technova.example"),
             Exhibitor(conference_id=conference.id, name="AI Labs", booth_location="Booth A1", description="AI demonstrations"),
         ])

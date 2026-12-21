@@ -36,7 +36,6 @@ from backend.routers import (
 def migrate_participant_roles() -> None:
     demo_account_renames = (
         ("participant@demo.com", "volunteer@demo.com", "Demo Volunteer"),
-        ("participant2@demo.com", "volunteer2@demo.com", "Demo Volunteer 2"),
     )
 
     with SessionLocal() as db:
@@ -74,7 +73,6 @@ def ensure_demo_seed() -> None:
             needed_demo_emails = {
                 "organizer@demo.com",
                 "volunteer@demo.com",
-                "volunteer2@demo.com",
                 "author@demo.com",
                 "reviewer@demo.com",
                 "speaker@demo.com",
@@ -104,7 +102,6 @@ def ensure_demo_seed() -> None:
             demo_accounts = {
                 "organizer@demo.com": ("Demo Organizer", "organizer"),
                 "volunteer@demo.com": ("Demo Volunteer", "volunteer"),
-                "volunteer2@demo.com": ("Demo Volunteer 2", "volunteer"),
                 "author@demo.com": ("Demo Author", "author"),
                 "reviewer@demo.com": ("Demo Reviewer", "reviewer"),
                 "speaker@demo.com": ("Demo Speaker", "speaker"),

@@ -76,7 +76,6 @@ All demo accounts use the password `demo123`:
 | --- | --- |
 | Organizer | `organizer@demo.com` |
 | Volunteer | `volunteer@demo.com` |
-| Volunteer (second demo account) | `volunteer2@demo.com` |
 | Author | `author@demo.com` |
 | Reviewer | `reviewer@demo.com` |
 | Speaker | `speaker@demo.com` |
