@@ -81,7 +81,7 @@ All demo accounts use the password `demo123`:
 | Reviewer | `reviewer@demo.com` |
 | Speaker | `speaker@demo.com` |
 
-Volunteers share the operational dashboard and conference-management modules, but cannot access payments, content management, reviews, feedback, or reviewer workload. Signing in as any role opens its dashboard first; Profile is the last sidebar item.
+Volunteers share the operational dashboard and conference-management modules, but cannot access payments, content management, reviews, feedback, or reviewer workload. 
 
 ## Checks and production build
 
