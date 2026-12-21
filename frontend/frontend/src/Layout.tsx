@@ -6,7 +6,10 @@ import { type AppRole, navigationItems, routeRoles } from "./access";
 export default function Layout() {
   const navigate = useNavigate();
   const role = localStorage.getItem("role") as AppRole | null;
-  const navigation = navigationItems.filter(([, path]) => routeRoles[path]?.includes(role as AppRole));
+
+  const navigation = navigationItems.filter(
+    ([, path]) => routeRoles[path]?.includes(role as AppRole)
+  );
 
   const handleSearch = (query: string, type: SearchType) => {
     const parameters = new URLSearchParams({ q: query, type });
@@ -29,6 +32,21 @@ export default function Layout() {
 
   return (
     <div style={styles.shell}>
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(event) => {
+          const main = document.getElementById("main-content");
+          if (main) {
+            event.preventDefault();
+            main.focus();
+            main.scrollIntoView({ block: "start" });
+          }
+        }}
+      >
+        Skip to main content
+      </a>
+
       <aside style={styles.sidebar}>
         <div style={styles.brandWrap}>
           <div style={styles.brandBadge}>CMS</div>
@@ -61,6 +79,7 @@ export default function Layout() {
         >
           Switch account
         </button>
+
         <button
           type="button"
           onClick={handleLogout}
@@ -75,7 +94,12 @@ export default function Layout() {
         <header style={styles.header}>
           <SearchBar onSearch={handleSearch} />
         </header>
-        <main style={styles.main}>
+
+        <main
+          id="main-content"
+          tabIndex={-1}
+          style={styles.main}
+        >
           <Outlet />
         </main>
       </div>
@@ -87,9 +111,11 @@ const styles: Record<string, React.CSSProperties> = {
   shell: {
     display: "flex",
     minHeight: "100vh",
-    background: "linear-gradient(135deg, #07111f 0%, #0d172a 38%, #111827 100%)",
+    background:
+      "linear-gradient(135deg, #07111f 0%, #0d172a 38%, #111827 100%)",
     color: "#e2e8f0",
   },
+
   sidebar: {
     width: 260,
     minWidth: 260,
@@ -101,12 +127,14 @@ const styles: Record<string, React.CSSProperties> = {
     borderRight: "1px solid rgba(148, 163, 184, 0.18)",
     boxShadow: "inset -1px 0 0 rgba(148, 163, 184, 0.12)",
   },
+
   brandWrap: {
     display: "flex",
     alignItems: "center",
     gap: 12,
     padding: "8px 10px 22px",
   },
+
   brandBadge: {
     display: "grid",
     placeItems: "center",
@@ -120,17 +148,20 @@ const styles: Record<string, React.CSSProperties> = {
     letterSpacing: "0.08em",
     boxShadow: "0 12px 20px rgba(96, 165, 250, 0.32)",
   },
+
   brand: {
     color: "#f8fafc",
     fontSize: "1.1rem",
     fontWeight: 800,
     letterSpacing: "0.01em",
   },
+
   brandSub: {
     color: "#94a3b8",
     fontSize: "0.72rem",
     marginTop: 2,
   },
+
   navigation: {
     display: "flex",
     flexDirection: "column",
@@ -138,6 +169,7 @@ const styles: Record<string, React.CSSProperties> = {
     overflowY: "auto",
     paddingRight: 4,
   },
+
   navLink: {
     padding: "10px 12px",
     borderRadius: 12,
@@ -147,11 +179,14 @@ const styles: Record<string, React.CSSProperties> = {
     textDecoration: "none",
     transition: "all 0.2s ease",
   },
+
   activeNavLink: {
-    background: "linear-gradient(135deg, rgba(96, 165, 250, 0.22), rgba(139, 92, 246, 0.17))",
+    background:
+      "linear-gradient(135deg, rgba(96, 165, 250, 0.22), rgba(139, 92, 246, 0.17))",
     color: "#ffffff",
     boxShadow: "inset 0 0 0 1px rgba(96, 165, 250, 0.2)",
   },
+
   accountButton: {
     marginTop: "auto",
     padding: "11px 14px",
@@ -164,6 +199,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 700,
     boxShadow: "0 10px 24px rgba(15, 23, 42, 0.45)",
   },
+
   logoutButton: {
     marginTop: 8,
     padding: "11px 14px",
@@ -176,11 +212,14 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 700,
     boxShadow: "0 10px 24px rgba(15, 23, 42, 0.45)",
   },
+
   contentArea: {
     minWidth: 0,
     flex: 1,
-    background: "linear-gradient(180deg, rgba(15, 23, 42, 0.18), rgba(15, 23, 42, 0))",
+    background:
+      "linear-gradient(180deg, rgba(15, 23, 42, 0.18), rgba(15, 23, 42, 0))",
   },
+
   header: {
     display: "flex",
     alignItems: "center",
@@ -190,6 +229,7 @@ const styles: Record<string, React.CSSProperties> = {
     background: "rgba(15, 23, 42, 0.28)",
     backdropFilter: "blur(12px)",
   },
+
   main: {
     minWidth: 0,
     padding: 24,

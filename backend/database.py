@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from sqlalchemy import create_engine, inspect, text
@@ -6,18 +7,22 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 BASE_DIR = Path(__file__).resolve().parent
 
+DEFAULT_DATABASE_URL = f"sqlite:///{BASE_DIR / 'conference.db'}"
 
-# Local SQLite database file
-SQLALCHEMY_DATABASE_URL = "sqlite:///./conference_local.db"
+DATABASE_URL = (
+    os.getenv("DATABASE_URL") or DEFAULT_DATABASE_URL
+)
 
-DATABASE_URL = f"sqlite:///{BASE_DIR / 'conference.db'}"
-
+connect_args = (
+    {"check_same_thread": False}
+    if DATABASE_URL.startswith("sqlite")
+    else {}
+)
 
 engine = create_engine(
     DATABASE_URL,
-    connect_args={"check_same_thread": False},
+    connect_args=connect_args,
 )
-
 
 SessionLocal = sessionmaker(
     autocommit=False,
@@ -25,21 +30,23 @@ SessionLocal = sessionmaker(
     bind=engine,
 )
 
-
 Base = declarative_base()
 
 
 def upgrade_sqlite_schema() -> None:
-    """Apply additive compatibility updates for the prototype SQLite database."""
+    """Apply additive compatibility updates for SQLite."""
+
     if engine.dialect.name != "sqlite":
         return
 
     required_columns = {
+        "sessions": {
+            "submission_id": "INTEGER REFERENCES submissions(id)",
+        },
         "submissions": {
             "camera_ready_file_url": "VARCHAR(500)",
             "notes": "TEXT",
         },
-
         "reviews": {
             "deadline": "DATETIME",
             "originality_score": "INTEGER",
@@ -57,22 +64,25 @@ def upgrade_sqlite_schema() -> None:
             "failure_reason": "VARCHAR(250)",
             "refunded_at": "DATETIME",
         },
-	"conferences": {
-    		"certificate_title": "VARCHAR(200)",
-    		"certificate_body": "TEXT",
-    		"certificate_theme": "VARCHAR(7)",
-	},
-
+        "conferences": {
+            "certificate_title": "VARCHAR(200)",
+            "certificate_body": "TEXT",
+            "certificate_theme": "VARCHAR(7)",
+        },
     }
 
     with engine.begin() as connection:
         inspector = inspect(connection)
+
         for table_name, columns in required_columns.items():
             if table_name not in inspector.get_table_names():
                 continue
+
             existing_columns = {
-                column["name"] for column in inspector.get_columns(table_name)
+                column["name"]
+                for column in inspector.get_columns(table_name)
             }
+
             for column_name, column_type in columns.items():
                 if column_name not in existing_columns:
                     connection.execute(
