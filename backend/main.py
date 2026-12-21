@@ -39,6 +39,42 @@ def migrate_participant_roles() -> None:
     )
 
     with SessionLocal() as db:
+        retired_demo_users = (
+            db.query(User)
+            .filter(
+                User.email.in_(
+                    ("participant2@demo.com", "volunteer2@demo.com")
+                )
+            )
+            .all()
+        )
+        for user in retired_demo_users:
+            registration_ids = [
+                registration_id
+                for (registration_id,) in db.query(
+                    backend.models.Registration.id
+                )
+                .filter(backend.models.Registration.user_id == user.id)
+                .all()
+            ]
+            db.query(backend.models.Payment).filter(
+                backend.models.Payment.user_id == user.id
+            ).delete(synchronize_session=False)
+            if registration_ids:
+                db.query(backend.models.Payment).filter(
+                    backend.models.Payment.registration_id.in_(registration_ids)
+                ).delete(synchronize_session=False)
+            db.query(backend.models.Attendance).filter(
+                backend.models.Attendance.user_id == user.id
+            ).delete(synchronize_session=False)
+            db.query(backend.models.Feedback).filter(
+                backend.models.Feedback.user_id == user.id
+            ).delete(synchronize_session=False)
+            db.query(backend.models.Registration).filter(
+                backend.models.Registration.user_id == user.id
+            ).delete(synchronize_session=False)
+            db.delete(user)
+
         for old_email, new_email, new_name in demo_account_renames:
             legacy_user = db.query(User).filter(User.email == old_email).first()
             if not legacy_user:

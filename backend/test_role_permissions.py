@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import pytest
 
 from fastapi.testclient import TestClient
@@ -8,9 +10,15 @@ from backend.auth import hash_password
 from backend.database import Base, get_db
 import backend.main as main
 from backend.main import app
-from backend.models import User, Conference
-
-
+from backend.models import (
+    Attendance,
+    Conference,
+    Feedback,
+    Payment,
+    Registration,
+    Session,
+    User,
+)
 ROLES = [
     "organizer",
     "volunteer",
@@ -285,6 +293,12 @@ def test_startup_migrates_participant_roles_and_demo_credentials(
     Base.metadata.create_all(bind=engine)
 
     with TestSession() as db:
+        retired_user = User(
+            username="Demo Volunteer 2",
+            email="volunteer2@demo.com",
+            password=hash_password("demo123"),
+            role="volunteer",
+        )
         db.add_all(
             [
                 User(
@@ -298,6 +312,47 @@ def test_startup_migrates_participant_roles_and_demo_credentials(
                     email="legacy@example.com",
                     password=hash_password("password123"),
                     role="participant",
+                ),
+                retired_user,
+            ]
+        )
+        db.flush()
+        conference = Conference(title="Retired Volunteer Conference")
+        db.add(conference)
+        db.flush()
+        session = Session(
+            conference_id=conference.id,
+            title="Demo Session",
+            start_time=datetime(2026, 10, 15, 10, 0),
+            end_time=datetime(2026, 10, 15, 11, 0),
+            room_capacity=10,
+        )
+        db.add(session)
+        db.flush()
+        registration = Registration(
+            user_id=retired_user.id,
+            conference_id=conference.id,
+            category="student",
+        )
+        db.add(registration)
+        db.flush()
+        db.add_all(
+            [
+                Payment(
+                    registration_id=registration.id,
+                    user_id=retired_user.id,
+                    amount=1000,
+                ),
+                Attendance(
+                    user_id=retired_user.id,
+                    session_id=session.id,
+                    attended=True,
+                ),
+                Feedback(
+                    user_id=retired_user.id,
+                    session_id=session.id,
+                    conference_id=conference.id,
+                    rating=4,
                 ),
             ]
         )
@@ -318,5 +373,12 @@ def test_startup_migrates_participant_roles_and_demo_credentials(
             assert demo_user.username == "Demo Volunteer"
             assert demo_user.role == "volunteer"
             assert legacy_user.role == "volunteer"
+            assert db.query(User).filter_by(
+                email="volunteer2@demo.com"
+            ).first() is None
+            assert db.query(Registration).count() == 0
+            assert db.query(Payment).count() == 0
+            assert db.query(Attendance).count() == 0
+            assert db.query(Feedback).count() == 0
     finally:
         engine.dispose()
